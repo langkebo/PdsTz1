@@ -611,6 +611,21 @@ export interface FindingStats {
   tasks: FindingTaskOption[];
 }
 
+// ── 漏洞观察（漏洞统计）GET /api/exploration/findings/insights ──
+export interface FindingInsights {
+  total: number;
+  projects_total: number;
+  projects_covered: number;
+  unassigned: number;
+  by_severity: { key: string; label: string; count: number; pct: number }[];
+  by_status: { key: string; label: string; count: number; pct: number }[];
+  trend: { date: string; count: number; high: number }[];
+  trend_days: number;
+  top_classes: { class: string; count: number }[];
+  projects: { project_id: number; name: string; count: number }[];
+  project_id: number;
+}
+
 // FindingTaskOption 是发现页「按任务」筛选下拉的一项:有漏洞的任务(描述为空表示任务已删除,
 // 前端回退展示 id)及其漏洞条数。
 export interface FindingTaskOption {

@@ -55,6 +55,7 @@ import type {
   FindingQuery,
   FindingRetest,
   FindingStats,
+  FindingInsights,
   FindingStatus,
   FindingsPage,
   FindingTraffic,
@@ -1068,6 +1069,11 @@ export const api = {
   findingCaseReviewRuns: () => get<FindingCaseReviewRun[]>("/exploration/finding-case-review"),
   findingStats: (q: Omit<FindingQuery, "page" | "pageSize"> = {}) =>
     get<FindingStats>(`/exploration/findings/stats?${findingFilterParams(q).toString()}`),
+  // 漏洞观察（漏洞统计）：GET /api/exploration/findings/insights?project_id=&days=
+  findingInsights: (projectId = "", days = 30) =>
+    get<FindingInsights>(
+      `/exploration/findings/insights?days=${days}${projectId ? `&project_id=${encodeURIComponent(projectId)}` : ""}`,
+    ),
   // exportFindings 触发发现页导出并下载文件。scope=selected 时传 ids(finding_id 列表);
   // scope=filtered 时传当前筛选(沿用 FindingQuery 的筛选字段);scope=all 忽略筛选。
   exportFindings: async (opts: {

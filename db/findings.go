@@ -171,6 +171,9 @@ type FindingFilter struct {
 	// AssetScope 是资产树的节点 key(a:<id> / c:<id> / r:<domain> / __none__),
 	// 选中一个节点等于选中它的整棵子树。空 = 不按资产筛选。
 	AssetScope string
+	// ProjectID 按项目归属筛选（findings.project_id，DRT 兼容层 dsh_projects.id）。
+	// 空 = 不按项目筛选；0/非法值忽略。
+	ProjectID string
 
 	// 下面三个由 applyAssetScope 从 AssetScope 解析而来,调用方不用设置。
 	assetIDs  []int64 // 子树里所有资产 id
@@ -225,6 +228,11 @@ func (f FindingFilter) where() (string, []any) {
 	} else if tid, err := strconv.ParseInt(f.TaskID, 10, 64); err == nil && tid > 0 {
 		args = append(args, tid)
 		conds = append(conds, fmt.Sprintf("f.task_id = $%d", len(args)))
+	}
+	// project_id（findings.project_id，DRT 兼容层）：按项目归属筛选。
+	if pid, err := strconv.ParseInt(strings.TrimSpace(f.ProjectID), 10, 64); err == nil && pid > 0 {
+		args = append(args, pid)
+		conds = append(conds, fmt.Sprintf("f.project_id = $%d", len(args)))
 	}
 	// 资产筛选:asset_ids 是 jsonb 数组,@> ANY(...) 能走 idx_findings_asset_ids。
 	switch {

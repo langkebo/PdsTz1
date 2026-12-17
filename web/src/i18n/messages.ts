@@ -428,7 +428,29 @@ export const messages = {
     "iframe 直连 127.0.0.1:8095（hash 路由 #/loginSSO/<token> 免登录）；若显示登录页请检查 token 是否与面板启动参数 -t 一致。",
     "The iframe connects directly to 127.0.0.1:8095 (#/loginSSO/<token> SSO); if the login page shows, check that the token matches the panel's -t flag.",
   ],
-  "deshell.error": ["操作失败：{{error}}", "Operation failed: {{error}}"]
+  "deshell.error": ["操作失败：{{error}}", "Operation failed: {{error}}"],
+
+  // ── 漏洞观察（漏洞统计）——对照原项目截图 9dddc24c ──
+  "nav.findingsInsights": ["漏洞观察", "Vuln insights"],
+  "insights.title": ["漏洞观察", "Vulnerability insights"],
+  "insights.subtitle": [
+    "按项目查看漏洞总量、等级占比、状态分布与趋势（数据源 findings 表）",
+    "Vulnerability totals, severity mix, status distribution and trend per project (from the findings table)",
+  ],
+  "insights.allProjectStats": ["全部项目漏洞统计", "All-project vulnerability stats"],
+  "insights.projectStats": ["项目漏洞统计：{{name}}", "Project vulnerability stats: {{name}}"],
+  "insights.coveredProjects": ["覆盖 {{covered}} 个项目（共 {{total}} 个）", "{{covered}} of {{total}} projects covered"],
+  "insights.totalVulns": ["总漏洞", "Total vulnerabilities"],
+  "insights.byStatus": ["状态分布", "Status distribution"],
+  "insights.topClasses": ["漏洞类型 Top 10", "Top 10 vulnerability classes"],
+  "insights.trendTitle": ["最近 {{n}} 天新增趋势", "New findings in the last {{n}} days"],
+  "insights.trendEmpty": ["所选时间范围内没有新增漏洞", "No new findings in the selected range"],
+  "insights.legendHigh": ["高危及以上", "High & critical"],
+  "insights.legendOther": ["其他等级", "Other severities"],
+  "insights.empty": ["暂无漏洞", "No vulnerabilities yet"],
+  "insights.days": ["{{n}} 天", "{{n}}d"],
+  "insights.backToFindings": ["返回漏洞列表", "Back to findings"],
+  "insights.loadFailed": ["加载失败：{{message}}", "Could not load: {{message}}"],
 } satisfies Record<string, readonly [string, string]>;
 
 const statuses: Record<string, readonly (readonly [string, string, string])[]> = {
