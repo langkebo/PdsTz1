@@ -177,6 +177,9 @@ func Open(dsn string) (*DB, error) {
 		if err := d.seedTeamBots(); err != nil {
 			return fmt.Errorf("seed team bots: %w", err)
 		}
+		if err := d.seedTeamRules(); err != nil {
+			return fmt.Errorf("seed team rules: %w", err)
+		}
 		return nil
 	})
 	if err != nil {

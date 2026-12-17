@@ -497,6 +497,16 @@ func (s *Server) interceptDecide(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
+	act := "拒绝工具调用"
+	if req.Decision == "allowed" {
+		act = "允许工具调用"
+	}
+	s.auditEvent(r.Context(), db.AuditEventInput{
+		Category: "审批", Action: act,
+		Message:  fmt.Sprintf("审批 #%d %s", id, act),
+		Result:   "success", Actor: "PdsTz", IP: clientIP(r),
+		Resource: fmt.Sprintf("approval:%d", id),
+	})
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 

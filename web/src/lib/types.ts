@@ -2496,6 +2496,42 @@ export interface DisciplineConfig {
   nonblocking_warn_rules: string;
 }
 
+// 审计流水（/api/audit-events，原项目「系统设置 → 日志审计」页 f77648db）。
+export interface AuditEvent {
+  id: number;
+  at: string;
+  category: string;
+  action: string;
+  message: string;
+  result: "success" | "failed" | string;
+  actor: string;
+  ip: string;
+  resource: string;
+}
+
+export interface AuditEventPage {
+  items: AuditEvent[];
+  total: number;
+  page: number;
+  size: number;
+}
+
+export interface AuditEventStats {
+  total: number;
+  success: number;
+  failed: number;
+  last7d: number;
+}
+
+export interface AuditEventFilter {
+  category?: string;
+  action?: string;
+  result?: string;
+  from?: string;
+  to?: string;
+  q?: string;
+}
+
 export interface DisciplineLogLine {
   ts: string;
   tool: string;

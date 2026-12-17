@@ -14,6 +14,7 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/crypto/bcrypt"
+	"github.com/langkebo/PdsTz1/db"
 )
 
 const (
@@ -204,6 +205,7 @@ func (s *Server) authInit(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, 403, "password_already_set", "密码已设置", nil)
 		return
 	}
+	s.auditEvent(r.Context(), db.AuditEventInput{Category: "认证", Action: "初始化密码", Message: "首次设置登录密码", Result: "success", Actor: "PdsTz", IP: clientIP(r)})
 	// 首次设密成功：把双写凭据写到 pentrack 的 .drt_config.json，让 MCP 双写立即可用。
 	s.syncDualWriteConfig(req.Password)
 	tok, err := signJWT(s.jwtKey)
@@ -265,6 +267,7 @@ func (s *Server) authChangePassword(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, 500, "save_failed", "保存失败: "+err.Error(), nil)
 		return
 	}
+	s.auditEvent(r.Context(), db.AuditEventInput{Category: "认证", Action: "修改密码", Message: "修改登录密码", Result: "success", Actor: "PdsTz", IP: clientIP(r)})
 	// 改密成功：同步双写凭据（否则 MCP 双写仍用旧口令，401 后静默跳过）。
 	s.syncDualWriteConfig(req.NewPassword)
 	writeJSON(w, 200, map[string]any{"ok": true})
@@ -285,6 +288,7 @@ func (s *Server) authLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Username != "PdsTz" {
+		s.auditEvent(r.Context(), db.AuditEventInput{Category: "认证", Action: "登录", Message: "登录失败：用户名不存在", Result: "failed", Actor: req.Username, IP: clientIP(r)})
 		writeProductError(w, 401, "invalid_credentials", "用户名或密码错误", nil)
 		return
 	}
@@ -298,9 +302,11 @@ func (s *Server) authLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.Password)); err != nil {
+		s.auditEvent(r.Context(), db.AuditEventInput{Category: "认证", Action: "登录", Message: "登录失败：密码错误", Result: "failed", Actor: req.Username, IP: clientIP(r)})
 		writeProductError(w, 401, "invalid_credentials", "用户名或密码错误", nil)
 		return
 	}
+	s.auditEvent(r.Context(), db.AuditEventInput{Category: "认证", Action: "登录", Message: "登录成功", Result: "success", Actor: req.Username, IP: clientIP(r)})
 	// 登录成功：顺带同步双写凭据（覆盖「设置密码早于本功能」的老库）。
 	s.syncDualWriteConfig(req.Password)
 	tok, err := signJWT(s.jwtKey)

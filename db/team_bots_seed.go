@@ -1,5 +1,7 @@
 package db
 
+import "strings"
+
 // 团队 Bot（原项目 DS-Bot 的 5 个人格，见 reference/original-dshbot/prompts/state.json
 // 与 prompts/team-bots-instructions.md）——对照原项目截图 236d36bd 的「DeepSeek 对话 / 团队 Bot 卡片」。
 //
@@ -96,4 +98,34 @@ RETURNING id`, b.Key, b.Name, b.Desc).Scan(&agentID)
 		}
 	}
 	return d.SetSetting("team_bots_v1", "done")
+}
+
+// seedTeamRules 把原项目 prompt.js 的 TEAM_RULES（+ 总指挥的 MAIN_RULES）作为
+// 新版提示词追加到 5 个团队 Bot 的当前 prompt 末尾（一次性，flag team_rules_v1）。
+// 只追加不覆盖：用户改过的正文保留；已含「团队协作规则」的不重复追加。
+func (d *DB) seedTeamRules() error {
+	if v, _, _ := d.GetSetting("team_rules_v1"); v == "done" {
+		return nil
+	}
+	for _, b := range teamBotSeeds {
+		a, err := d.GetAgentByKey(b.Key)
+		if err != nil || a == nil {
+			continue
+		}
+		cur, err := d.CurrentPrompt(a.ID)
+		if err != nil {
+			return err
+		}
+		if cur == "" || strings.Contains(cur, "团队协作规则（TEAM_RULES）") {
+			continue
+		}
+		next := cur + "\n\n" + TeamRulesPrompt
+		if b.Key == "team_des" {
+			next += "\n\n" + TeamRulesMainPrompt
+		}
+		if _, err := d.SavePrompt(a.ID, next, "补充 TEAM_RULES 团队协作规则", "system"); err != nil {
+			return err
+		}
+	}
+	return d.SetSetting("team_rules_v1", "done")
 }

@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+### 开发方案 §2.2 未完成项收尾
+
+- **数据双写增强（探索图 → 平台）**：`db/exploration_doublewrite.go` 新增 `SyncTaskExplorationToPlatform`（任务→`dsh_projects`「任务#<id>」、已确认 fact→`dsh_project_facts` + `derived_from` 边→`dsh_project_fact_edges`、漏洞/任务 findings→`findings.project_id`、锚定资产→`dsh_project_assets`，幂等）；任务终态（done/failed/timeout）异步触发，另提供 `POST /api/tasks/{id}/sync-platform` 手动补齐；新增 `db/exploration_doublewrite_test.go`。
+- **`prompt.js` TEAM_RULES 提取**：新增 `db/team_rules.go`（`TeamRulesPrompt` / `TeamRulesMainPrompt`，改写为 PdsTz 团队 Bot 可用的协作纪律）；`db.seedTeamRules` 一次性追加到 5 个团队 Bot 当前 prompt（flag `team_rules_v1`，`team_des` 追加 MAIN_RULES）。
+- **`office-*` 技能并入**：`skills/` 拷入 `office`、`office-docx`、`office-pptx`、`office-xlsx`、`office-render`、`office-recalculate`、`office-export-pdf`、`office-tools`（`office-skill` 与 `office` 重复已合并）；新增 `server/skills_shipped_test.go` 验证 norma 加载器识别；技能默认对所有 agent 不可见，在「系统 → Skill」页按需勾选。
+- **DSH 页「未连通」提示条**：`/dsh` 页 iframe 15 秒未 onLoad 时右下角显示「DSH 未连通」提示条（含重载界面 / 新窗口打开）；`messages.ts` 新增 `dsh.disconnected*`。
+- **设置页 2FA 占位**：`/system/settings` 安全分组新增「二步验证（2FA）」占位卡片（`two-factor-card.tsx`，禁用并标「规划中」）。
+- **日志审计 + 导出**：新增 `audit_events` 表 + `db/audit_events.go`；`GET /api/audit-events`、`/stats`、`/export`（CSV，UTF-8 BOM）；登录成功/失败、初始化密码、修改密码、审批允许/拒绝写入审计流水；`/system/logs` 页新增「审计流水」区块（`audit-trail.tsx`：统计条 + 快捷时间 + 类别/操作/结果/起止时间/关键词筛选 + 分页 + 导出 CSV）。
+- **侧边栏分组**：`sidebar-items.ts` 将「功能」拆为「工作台 / 渗透分析 / 运行与流量」+「系统」四个分组（`labelKey` 走 i18n）。
+
 ### 资产拦截
 
 - **内置默认规则改为 `configs/assets.json`（含生产服务器 IP 红线）**：新增 `configs/assets.json` 与 `configs/assets.go`（`go:embed` 解析，原项目 `kind=ip` 正则抽为 `exact_ip`）；`db.seedDefaultAssetInterceptRules` v2 首次启动导入并同步写入数据库。

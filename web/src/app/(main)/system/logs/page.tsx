@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useUITranslation } from "@/i18n/use-ui-translation";
 import { apiFetch, openSSE } from "@/lib/api";
+import { AuditTrail } from "./audit-trail";
 import { MOCK } from "@/lib/mock/enabled";
 import type { LogLine } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -179,11 +180,13 @@ export default function LogsPage() {
   }, [lines]);
 
   return (
-    <div className="flex flex-1 flex-col gap-3">
+    <div className="flex flex-1 flex-col gap-4">
       <div>
         <h1 className="text-xl font-semibold tracking-tight">{ui("screen.366ada1d2fcfc4")}</h1>
         <p className="text-muted-foreground text-sm">{ui("screen.2420e315e38662")}</p>
       </div>
+      <AuditTrail />
+      <div className="text-sm font-medium">{ui("audit.recentLogsTitle")}</div>
       <div className="flex flex-1 flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <Input

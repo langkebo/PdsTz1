@@ -70,13 +70,15 @@ export type NavMainItem = NavMainLinkItem | NavMainParentItem;
 export interface NavGroup {
   id: number;
   label?: string;
+  labelKey?: string;
   items: NavMainItem[];
 }
 
 export const sidebarItems: NavGroup[] = [
   {
     id: 1,
-    label: "功能",
+    label: "工作台",
+    labelKey: "nav.workbench",
     items: [
       { id: "dashboard", title: "仪表盘", url: "/dashboard", icon: LayoutDashboard },
       { id: "chat", title: "对话", url: "/chat", icon: MessageSquare },
@@ -84,17 +86,31 @@ export const sidebarItems: NavGroup[] = [
       { id: "tasks", title: "任务", url: "/function/tasks", icon: Target },
       { id: "projects", title: "项目管理", url: "/function/projects", icon: FolderKanban },
       { id: "schedules", title: "计划任务", url: "/function/schedules", icon: CalendarClock },
+    ],
+  },
+  {
+    id: 3,
+    label: "渗透分析",
+    labelKey: "nav.analysis",
+    items: [
       { id: "findings", title: "发现", url: "/function/findings", icon: Bug },
       { id: "findingsInsights", title: "漏洞观察", url: "/function/findings/insights", icon: PieChart, badge: "new" },
-      { id: "traffic", title: "流量", url: "/function/traffic", icon: Activity },
-      { id: "repeater", title: "请求重发", url: "/function/repeater", icon: Repeat },
-      { id: "commands", title: "工具执行", url: "/function/commands", icon: Terminal },
-      { id: "llm-records", title: "LLM 录制", url: "/function/llm-records", icon: Radio },
       { id: "assets", title: "资产", url: "/function/assets", icon: Network },
       { id: "coverage", title: "覆盖台账", url: "/function/coverage", icon: ClipboardList },
       { id: "recon", title: "信息收集", url: "/function/recon", icon: Search },
       { id: "equity", title: "股权穿透", url: "/function/equity", icon: GitBranch },
       { id: "supply", title: "供应链", url: "/function/supply-chain", icon: Workflow },
+    ],
+  },
+  {
+    id: 4,
+    label: "运行与流量",
+    labelKey: "nav.runtime",
+    items: [
+      { id: "traffic", title: "流量", url: "/function/traffic", icon: Activity },
+      { id: "repeater", title: "请求重发", url: "/function/repeater", icon: Repeat },
+      { id: "commands", title: "工具执行", url: "/function/commands", icon: Terminal },
+      { id: "llm-records", title: "LLM 录制", url: "/function/llm-records", icon: Radio },
       { id: "deshell", title: "DesShell", url: "/function/deshell", icon: RadioTower },
       { id: "sync", title: "资产同步", url: "/function/sync", icon: FolderSync },
       { id: "workspace", title: "工作空间", url: "/function/workspace", icon: FolderOpen },
@@ -103,6 +119,7 @@ export const sidebarItems: NavGroup[] = [
   {
     id: 2,
     label: "系统",
+    labelKey: "nav.system",
     items: [
       { id: "llm", title: "LLM", url: "/system/llm", icon: Brain },
       { id: "agents", title: "Agent", url: "/system/agents", icon: Bot },
@@ -127,7 +144,7 @@ export const sidebarItems: NavGroup[] = [
 export function getSidebarItems(t: (key: string) => string): NavGroup[] {
   return sidebarItems.map((group) => ({
     ...group,
-    label: t(group.id === 1 ? "nav.features" : "nav.system"),
+    label: group.labelKey ? t(group.labelKey) : group.label,
     items: group.items.map((item) => ({
       ...item,
       title: t(`nav.${item.id}`),

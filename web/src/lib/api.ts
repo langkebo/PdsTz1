@@ -17,6 +17,10 @@ import type {
   AssetInterceptRule,
   AssetInterceptRuleInput,
   Audit,
+  AuditEvent,
+  AuditEventFilter,
+  AuditEventPage,
+  AuditEventStats,
   BatchCategoryItem,
   BatchControlItem,
   ChatAttachment,
@@ -457,6 +461,19 @@ function schedulePayload(input: ScheduleInput) {
     proxy_url: input.proxy_url ?? "",
     task_ids: input.task_ids,
   };
+}
+
+function auditEventQuery(f: AuditEventFilter = {}, page?: number, size?: number): string {
+  const p = new URLSearchParams();
+  if (page) p.set("page", String(page));
+  if (size) p.set("size", String(size));
+  if (f.category) p.set("category", f.category);
+  if (f.action) p.set("action", f.action);
+  if (f.result) p.set("result", f.result);
+  if (f.from) p.set("from", f.from);
+  if (f.to) p.set("to", f.to);
+  if (f.q?.trim()) p.set("q", f.q.trim());
+  return p.toString();
 }
 
 export const api = {
@@ -1427,6 +1444,28 @@ export const api = {
 
   // ---- traffic / audit / report / chat ----
   audit: (task?: string) => get<Audit>(`/audit${tq(task)}`),
+  // 审计流水（原项目日志审计页）：列表 / 统计 / CSV 导出。
+  auditEvents: (filter: AuditEventFilter = {}, page = 1, size = 50) =>
+    get<AuditEventPage>(`/audit-events?${auditEventQuery(filter, page, size)}`),
+  auditEventStats: () => get<AuditEventStats>("/audit-events/stats"),
+  exportAuditEvents: async (filter: AuditEventFilter = {}) => {
+    const token = typeof window !== "undefined" ? localStorage.getItem("pdstz_token") : null;
+    const r = await apiFetch(`/api/audit-events/export?${auditEventQuery(filter)}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!r.ok) throw new Error(`export: ${r.status}`);
+    const blob = await r.blob();
+    const disp = r.headers.get("Content-Disposition") ?? "";
+    const filename = downloadFilename(disp, "audit-events.csv");
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  },
   traffic: (
     page = 0,
     size = 100,

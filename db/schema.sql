@@ -1884,3 +1884,21 @@ CREATE TABLE IF NOT EXISTS coverage_tests (
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_coverage_tests_asset ON coverage_tests(asset_id, created_at DESC);
+
+-- =====================================================================
+-- 审计流水（原项目「系统设置 → 日志审计」页 f77648db）
+-- 记录登录/改密/审批/配置变更等操作事件：操作者（操作名）、类别、操作、结果、IP、资源 ID。
+-- =====================================================================
+CREATE TABLE IF NOT EXISTS audit_events (
+    id         BIGSERIAL PRIMARY KEY,
+    at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+    category   TEXT NOT NULL DEFAULT '',   -- 认证 / 配置 / 审批 / 任务 …
+    action     TEXT NOT NULL DEFAULT '',   -- 登录 / 修改密码 / 允许工具调用 …
+    message    TEXT NOT NULL DEFAULT '',   -- 说明
+    result     TEXT NOT NULL DEFAULT 'success', -- success | failed
+    actor      TEXT NOT NULL DEFAULT '',   -- 操作者
+    ip         TEXT NOT NULL DEFAULT '',   -- 来源 IP
+    resource   TEXT NOT NULL DEFAULT ''    -- 资源 ID（任务/规则/审批编号）
+);
+CREATE INDEX IF NOT EXISTS idx_audit_events_at ON audit_events(at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_events_cat ON audit_events(category, at DESC);

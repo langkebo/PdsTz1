@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-import { BotMessageSquareIcon, ExternalLinkIcon, Loader2Icon, PlayIcon, RefreshCwIcon, SquareIcon } from "lucide-react";
+import { BotMessageSquareIcon, ExternalLinkIcon, Loader2Icon, PlayIcon, RefreshCwIcon, SquareIcon, WifiOffIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -41,6 +41,8 @@ export default function DSHPage() {
   const [error, setError] = React.useState("");
   const [errorKind, setErrorKind] = React.useState<"status" | "start">("status");
   const [frameLoaded, setFrameLoaded] = React.useState(false);
+  // 未连通提示条：端口可达但 iframe 迟迟不 onLoad（原项目截图右下角「DSH 未连通」）。
+  const [frameSlow, setFrameSlow] = React.useState(false);
   const [theme, setTheme] = React.useState<"light" | "dark">("light");
   const themeRef = React.useRef<"light" | "dark">("light");
   const iframeRef = React.useRef<HTMLIFrameElement | null>(null);
@@ -97,7 +99,19 @@ export default function DSHPage() {
   // iframe 地址变化时回到加载态（dsh-loader.gif 遮罩，直到 onLoad）
   React.useEffect(() => {
     setFrameLoaded(false);
+    setFrameSlow(false);
   }, [frameUrl]);
+
+  // 未连通提示条：running 状态下 15s 内 iframe 仍未 onLoad 才提示，避免加载慢误报。
+  const runningNow = Boolean(status?.running) && Boolean(frameUrl);
+  React.useEffect(() => {
+    if (!runningNow || frameLoaded) {
+      setFrameSlow(false);
+      return;
+    }
+    const timer = setTimeout(() => setFrameSlow(true), 15000);
+    return () => clearTimeout(timer);
+  }, [runningNow, frameLoaded, frameUrl]);
 
   async function handleStart() {
     setStarting(true);
@@ -238,6 +252,23 @@ export default function DSHPage() {
                 className="size-24"
               />
               <span className="text-muted-foreground text-xs">{ui("dsh.loadingFrame")}</span>
+            </div>
+          ) : null}
+          {frameSlow ? (
+            <div className="pointer-events-auto absolute right-3 bottom-9 z-10 flex items-center gap-2 rounded-lg border border-destructive/40 bg-background/95 px-3 py-2 text-xs shadow-lg">
+              <WifiOffIcon className="size-4 shrink-0 text-destructive" />
+              <span className="font-medium text-destructive">{ui("dsh.disconnected")}</span>
+              <span className="text-muted-foreground max-w-[320px]">
+                {ui("dsh.disconnectedHint", { seconds: 15 })}
+              </span>
+              <Button size="sm" variant="outline" className="h-6 px-2 text-[11px]" onClick={() => iframeRef.current?.contentWindow?.location.reload()}>
+                {ui("dsh.disconnectedReload")}
+              </Button>
+              <Button size="sm" variant="outline" className="h-6 px-2 text-[11px]" asChild>
+                <a href={frameUrl} target="_blank" rel="noopener noreferrer">
+                  {ui("dsh.disconnectedOpen")}
+                </a>
+              </Button>
             </div>
           ) : null}
           <p className="text-muted-foreground border-t px-3 py-1.5 text-[11px]">{ui("dsh.iframeHint")}</p>

@@ -2061,6 +2061,10 @@ func (m *Manager) SetTaskStatusGuardedReason(id, status, reason string) (won boo
 	if err := m.syncTaskRuntime(id, n); err != nil {
 		return true, err
 	}
+	// 数据双写增强：首个终态写入者胜出，同样触发一次探索图 → 平台同步（幂等）。
+	if pgdb.IsTerminal(status) {
+		m.syncPlatformAsync(id)
+	}
 	return true, nil
 }
 
@@ -2113,6 +2117,10 @@ func (m *Manager) SetTaskStatus(id, status string) error {
 	}
 	if err := m.syncTaskRuntime(id, n); err != nil {
 		return err
+	}
+	// 数据双写增强：任务进入终态后把探索图（已确认事实/漏洞/锚定资产）同步到平台库。
+	if pgdb.IsTerminal(status) {
+		m.syncPlatformAsync(id)
 	}
 	return nil
 }

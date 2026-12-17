@@ -34,6 +34,7 @@ import { PythonInterpreterCard, WebSearchCard, WorkersCard } from "./_components
 import { SandboxCard } from "./_components/sandbox-card";
 import { BrowserSecurityCard, ProxyShortcutCard, TrafficRecordingCard } from "./_components/traffic-security-cards";
 import { UpdateCard } from "./_components/update-card";
+import { TwoFactorCard } from "./_components/two-factor-card";
 
 type CategoryId = "maintenance" | "security" | "runtime" | "traffic" | "agent" | "preferences";
 
@@ -245,6 +246,12 @@ export default function SystemSettingsPage() {
       category: "security",
       keywordKeys: ["settings.keywords.accountSecurity", "settings.keywords.basicAuth"],
       render: () => <ChangePasswordCard />,
+    },
+    {
+      id: "twoFactor",
+      category: "security",
+      keywordKeys: ["settings.keywords.accountSecurity"],
+      render: () => <TwoFactorCard />,
     },
     {
       id: "basicAuth",

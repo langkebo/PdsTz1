@@ -906,6 +906,13 @@ export const settingsMessages = {
     "Shares the same endpoint as Change password in the account menu; the password is never stored in plain text.",
   ],
   "settings.category.securityHint": ["登录认证与外部 MCP", "Auth and external MCP"],
+  "settings.twoFactorTitle": ["二步验证（2FA）", "Two-factor authentication (2FA)"],
+  "settings.twoFactorHelp": [
+    "为管理员登录增加 TOTP 动态口令（如手机验证器 App）。当前版本尚未开放，先保留入口占位。",
+    "Adds a TOTP one-time code (e.g. an authenticator app) to admin sign-in. Not available in this version yet; the entry is reserved.",
+  ],
+  "settings.twoFactorPlanned": ["规划中", "Planned"],
+  "settings.twoFactorUnavailable": ["当前版本未开放，暂不可用", "Not available in this version yet"],
   "settings.category.runtime": ["沙箱与运行", "Sandbox & runtime"],
   "settings.category.runtimeHint": ["容器隔离、并发与脚本", "Containers, workers and Python"],
   "settings.category.preferences": ["搜索与交互", "Search & interface"],
