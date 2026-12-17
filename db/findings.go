@@ -174,6 +174,9 @@ type FindingFilter struct {
 	// ProjectID 按项目归属筛选（findings.project_id，DRT 兼容层 dsh_projects.id）。
 	// 空 = 不按项目筛选；0/非法值忽略。
 	ProjectID string
+	// Worker 按上报来源筛选（findings.worker）：dsh-sync = 平台双写，
+	// 其它值 = pipeline worker 名。空 = 不按来源筛选。
+	Worker string
 
 	// 下面三个由 applyAssetScope 从 AssetScope 解析而来,调用方不用设置。
 	assetIDs  []int64 // 子树里所有资产 id
@@ -233,6 +236,11 @@ func (f FindingFilter) where() (string, []any) {
 	if pid, err := strconv.ParseInt(strings.TrimSpace(f.ProjectID), 10, 64); err == nil && pid > 0 {
 		args = append(args, pid)
 		conds = append(conds, fmt.Sprintf("f.project_id = $%d", len(args)))
+	}
+	// worker（findings.worker）：按上报来源筛选（dsh-sync = 平台双写）。
+	if w := strings.TrimSpace(f.Worker); w != "" && w != "all" {
+		args = append(args, w)
+		conds = append(conds, fmt.Sprintf("f.worker = $%d", len(args)))
 	}
 	// 资产筛选:asset_ids 是 jsonb 数组,@> ANY(...) 能走 idx_findings_asset_ids。
 	switch {
@@ -576,6 +584,7 @@ type FindingStats struct {
 	Low         int                 `json:"low"`
 	VulnClasses []string            `json:"vulnclasses"`
 	Tasks       []FindingTaskOption `json:"tasks"` // 有漏洞的任务(供「按任务」下拉)
+	Workers     []string            `json:"workers"` // 有漏洞的上报来源(供「来源」下拉)
 }
 
 // FindingTaskOption is one entry in the 发现 page's 任务 filter: a task that has at
@@ -592,7 +601,7 @@ type FindingTaskOption struct {
 // FindingStats returns whole-table counts (by severity + pending) and the sorted
 // set of distinct vuln classes.
 func (d *DB) FindingStats() (*FindingStats, error) {
-	st := &FindingStats{VulnClasses: []string{}, Tasks: []FindingTaskOption{}}
+	st := &FindingStats{VulnClasses: []string{}, Tasks: []FindingTaskOption{}, Workers: []string{}}
 	err := d.QueryRow(`SELECT
 		COUNT(*),
 		COUNT(*) FILTER (WHERE status = 'pending'),
@@ -619,6 +628,24 @@ func (d *DB) FindingStats() (*FindingStats, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	// 来源下拉：有漏洞的 worker 取值（dsh-sync = 平台双写）。
+	wrows, err := d.Query(`SELECT DISTINCT worker FROM findings WHERE worker <> '' ORDER BY worker`)
+	if err != nil {
+		return nil, err
+	}
+	for wrows.Next() {
+		var w string
+		if err := wrows.Scan(&w); err != nil {
+			wrows.Close()
+			return nil, err
+		}
+		st.Workers = append(st.Workers, w)
+	}
+	if err := wrows.Err(); err != nil {
+		wrows.Close()
+		return nil, err
+	}
+	wrows.Close()
 
 	// 任务下拉:有漏洞的任务,带描述(任务删除后为空,前端回退 id)和条数,最新有漏洞的排前。
 	trows, err := d.Query(`SELECT f.task_id, COALESCE(t.name, ''), COALESCE(t.description, ''), COUNT(*)

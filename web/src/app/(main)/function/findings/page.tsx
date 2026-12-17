@@ -146,6 +146,9 @@ export default function FindingsPage() {
   const [status, setStatus] = React.useState<"all" | FindingStatus>("all");
   const [vulnclass, setVulnclass] = React.useState<string>("all");
   const [task, setTask] = React.useState<string>("all");
+  const [worker, setWorker] = React.useState<string>("all");
+  const [project, setProject] = React.useState<string>("all");
+  const [projectOptions, setProjectOptions] = React.useState<{ id: string; name: string }[]>([]);
   const [sort, setSort] = React.useState<"severity" | "time">("severity");
   const [search, setSearch] = React.useState("");
   const [query, setQuery] = React.useState("");
@@ -180,6 +183,8 @@ export default function FindingsPage() {
     status,
     vulnclass,
     task,
+    worker,
+    project,
     sort,
     query,
     dateRange.from,
@@ -224,6 +229,8 @@ export default function FindingsPage() {
           status?: unknown;
           vulnclass?: unknown;
           task?: unknown;
+          worker?: unknown;
+          project?: unknown;
           sort?: unknown;
         };
         if (FINDING_VIEWS.includes(parsed.view as FindingView)) setView(parsed.view as FindingView);
@@ -235,6 +242,8 @@ export default function FindingsPage() {
         }
         if (typeof parsed.vulnclass === "string" && parsed.vulnclass) setVulnclass(parsed.vulnclass);
         if (typeof parsed.task === "string" && parsed.task) setTask(parsed.task);
+        if (typeof parsed.worker === "string" && parsed.worker) setWorker(parsed.worker);
+        if (typeof parsed.project === "string" && parsed.project) setProject(parsed.project);
         if (parsed.sort === "severity" || parsed.sort === "time") setSort(parsed.sort);
       } catch {
         // Ignore malformed or legacy preferences and retain the defaults.
@@ -247,14 +256,33 @@ export default function FindingsPage() {
     if (!preferencesHydrated) return;
     setLocalStorageValue(
       FINDING_LIST_PREFERENCE_KEY,
-      JSON.stringify({ view, severity, status, vulnclass, task, sort }),
+      JSON.stringify({ view, severity, status, vulnclass, task, worker, project, sort }),
     );
-  }, [preferencesHydrated, severity, sort, status, task, view, vulnclass]);
+  }, [preferencesHydrated, project, severity, sort, status, task, view, vulnclass, worker]);
 
   React.useEffect(() => {
     const timer = window.setTimeout(() => setQuery(search.trim()), 300);
     return () => window.clearTimeout(timer);
   }, [search]);
+
+  // 项目下拉：DRT 兼容层 /api/projects（dsh_projects）；失败时静默降级为空列表。
+  React.useEffect(() => {
+    let alive = true;
+    api
+      .projects()
+      .then((list) => {
+        if (!alive) return;
+        setProjectOptions(
+          (list ?? []).map((p) => ({ id: String(p.id), name: p.name || `#${p.id}` })),
+        );
+      })
+      .catch(() => {
+        /* 项目列表不可用时保留空下拉 */
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   // setFindings 同时改写两个视图缓存里的同一条发现,切换视图不会看到过期状态。
   const setFindings = React.useCallback((update: (current: Finding[]) => Finding[]) => {
@@ -324,6 +352,8 @@ export default function FindingsPage() {
     status !== "all" ||
     vulnclass !== "all" ||
     task !== "all" ||
+    worker !== "all" ||
+    project !== "all" ||
     query !== "" ||
     Boolean(dateRange.from) ||
     Boolean(dateRange.to) ||
@@ -347,6 +377,8 @@ export default function FindingsPage() {
           status,
           vulnclass,
           task,
+          worker,
+          project,
           query,
           sort,
           ...dateRange,
@@ -395,6 +427,8 @@ export default function FindingsPage() {
           status,
           vulnclass,
           task,
+          worker,
+          project,
           query,
           sort,
           assetScope: activeAssetScope ?? undefined,
@@ -425,6 +459,8 @@ export default function FindingsPage() {
     status,
     vulnclass,
     task,
+    worker,
+    project,
     query,
     sort,
   ]);
@@ -437,7 +473,7 @@ export default function FindingsPage() {
     const request = ++assetTreeRequest.current;
     setAssetTree((current) => ({ ...current, loading: true }));
     try {
-      const result = await api.findingAssetTree({ severity, status, vulnclass, task, query, sort, ...dateRange });
+      const result = await api.findingAssetTree({ severity, status, vulnclass, task, worker, project, query, sort, ...dateRange });
       if (request !== assetTreeRequest.current || activeFilterFingerprint.current !== requestFilter) return;
       setAssetTree({
         nodes: result.nodes ?? [],
@@ -452,7 +488,7 @@ export default function FindingsPage() {
       setAssetTree((current) => ({ ...current, loading: false }));
       toast.error(liveUI("screen.4dfcf1b3cb8efc", { v0: (e as Error).message }));
     }
-  }, [dateRange, filterFingerprint, severity, status, vulnclass, task, query, sort, liveUI]);
+  }, [dateRange, filterFingerprint, severity, status, vulnclass, task, worker, project, query, sort, liveUI]);
 
   const refreshGroups = React.useCallback(async () => {
     const requestFilter = filterFingerprint;
@@ -466,6 +502,8 @@ export default function FindingsPage() {
         status,
         vulnclass,
         task,
+        worker,
+        project,
         query,
         sort,
         ...dateRange,
@@ -477,7 +515,7 @@ export default function FindingsPage() {
     } catch {
       // Polling keeps the last successful snapshot visible.
     }
-  }, [dateRange, filterFingerprint, page, pageSize, severity, status, vulnclass, task, query, sort]);
+  }, [dateRange, filterFingerprint, page, pageSize, severity, status, vulnclass, task, worker, project, query, sort]);
 
   const loadGroup = React.useCallback(
     async (key: string, groupPage: number, groupPageSize: number) => {
@@ -506,6 +544,8 @@ export default function FindingsPage() {
             status,
             vulnclass,
             task: key,
+            worker,
+            project,
             query,
             sort,
             ...dateRange,
@@ -543,7 +583,7 @@ export default function FindingsPage() {
         }));
       }
     },
-    [dateRange, filterFingerprint, severity, status, vulnclass, query, sort],
+    [dateRange, filterFingerprint, severity, status, vulnclass, worker, project, query, sort],
   );
 
   React.useEffect(() => {
@@ -659,8 +699,8 @@ export default function FindingsPage() {
   }, [flat.loaded, flat.total, flatPage, flatPageSize]);
 
   const statsQuery = React.useMemo(
-    () => ({ severity, status, vulnclass, task, query, ...dateRange, assetScope: activeAssetScope ?? undefined }),
-    [severity, status, vulnclass, task, query, dateRange, activeAssetScope],
+    () => ({ severity, status, vulnclass, task, worker, project, query, ...dateRange, assetScope: activeAssetScope ?? undefined }),
+    [severity, status, vulnclass, task, worker, project, query, dateRange, activeAssetScope],
   );
   const statsFingerprint = JSON.stringify(statsQuery);
   const activeStatsFingerprint = React.useRef(statsFingerprint);
@@ -694,6 +734,7 @@ export default function FindingsPage() {
   React.useEffect(() => {
     if (!statsLoaded) return;
     if (vulnclass !== "all" && !stats.vulnclasses.includes(vulnclass)) setVulnclass("all");
+    if (worker !== "all" && !(stats.workers ?? []).includes(worker)) setWorker("all");
     if (
       task !== "all" &&
       task !== UNASSIGNED_TASK &&
@@ -701,7 +742,7 @@ export default function FindingsPage() {
     ) {
       setTask("all");
     }
-  }, [stats, statsLoaded, task, vulnclass]);
+  }, [stats, statsLoaded, task, vulnclass, worker]);
 
   // updateStatus optimistically flips one finding's triage state, reverting on error.
   const updateStatus = React.useCallback(
@@ -833,6 +874,8 @@ export default function FindingsPage() {
           status,
           vulnclass,
           task,
+          worker,
+          project,
           query,
           sort,
           ...dateRange,
@@ -1111,6 +1154,34 @@ export default function FindingsPage() {
             </SelectContent>
           </Select>
 
+          <Select value={worker} onValueChange={setWorker}>
+            <SelectTrigger size="sm" className="w-36 shrink-0">
+              <SelectValue placeholder={t("findings.filterSource")} />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">{t("findings.filterSourceAll")}</SelectItem>
+              {(stats.workers ?? []).map((w) => (
+                <SelectItem key={w} value={w}>
+                  {w === "dsh-sync" ? t("findings.sourceDshSync") : w}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          <Select value={project} onValueChange={setProject}>
+            <SelectTrigger size="sm" className="w-40 shrink-0">
+              <SelectValue placeholder={t("findings.filterProject")} />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">{t("findings.filterProjectAll")}</SelectItem>
+              {projectOptions.map((p) => (
+                <SelectItem key={p.id} value={p.id}>
+                  {p.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
           <Select value={task} onValueChange={setTask}>
             <SelectTrigger size="sm" className="w-48 shrink-0">
               <SelectValue placeholder={ui("screen.5253040db8643c")} />
@@ -1249,7 +1320,7 @@ export default function FindingsPage() {
         {view === "cases" && (
           <FindingCaseList
             onTotal={setCaseTotal}
-            query={{ severity, status, vulnclass, task, query, sort, ...dateRange }}
+            query={{ severity, status, vulnclass, task, worker, project, query, sort, ...dateRange }}
             selectedIds={selectedIds}
             onSelect={toggleSelected}
             showReviewPanel={false}

@@ -403,7 +403,8 @@ function findingFilterParams(q: Omit<FindingQuery, "page" | "pageSize">): URLSea
   if (q.from) p.set("from", q.from);
   if (q.to) p.set("to", q.to);
   if (q.assetScope) p.set("asset_scope", q.assetScope);
-  if (q.project) p.set("project_id", q.project);
+  if (q.project && q.project !== "all") p.set("project_id", q.project);
+  if (q.worker && q.worker !== "all") p.set("worker", q.worker);
   return p;
 }
 

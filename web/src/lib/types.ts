@@ -609,6 +609,7 @@ export interface FindingStats {
   low: number;
   vulnclasses: string[];
   tasks: FindingTaskOption[];
+  workers?: string[];
 }
 
 // ── 漏洞观察（漏洞统计）GET /api/exploration/findings/insights ──
@@ -652,6 +653,8 @@ export interface FindingQuery {
   assetScope?: string;
   // 项目 id（findings.project_id，DRT 兼容层 dsh_projects）：按项目归属筛选。
   project?: string;
+  // 上报来源（findings.worker）：dsh-sync = 平台双写；空/all = 不过滤。
+  worker?: string;
 }
 
 // ---- Findings by asset (资产视图) ----

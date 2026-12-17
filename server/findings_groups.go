@@ -41,6 +41,7 @@ func findingFilterFromQuery(q url.Values) db.FindingFilter {
 		To:            strings.TrimSpace(q.Get("to")),
 		AssetScope:    strings.TrimSpace(q.Get("asset_scope")),
 		ProjectID:     strings.TrimSpace(q.Get("project_id")),
+		Worker:        strings.TrimSpace(q.Get("worker")),
 	}
 }
 

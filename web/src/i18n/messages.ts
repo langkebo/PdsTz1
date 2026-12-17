@@ -315,6 +315,10 @@ export const messages = {
   "dsh.tools": ["MCP 工具", "MCP tools"],
   "dsh.toolsHint": ["已启用 {{enabled}} / 共 {{total}}", "{{enabled}} enabled / {{total}} total"],
   // ── 漏洞来源标识（worker=dsh-sync 由 pentrack 双写写入） ──
+  "findings.filterSource": ["来源", "Source"],
+  "findings.filterSourceAll": ["全部来源", "All sources"],
+  "findings.filterProject": ["项目", "Project"],
+  "findings.filterProjectAll": ["全部项目", "All projects"],
   "findings.sourceDshSync": ["平台双写", "Platform sync"],
   "findings.sourceHintDshSync": [
     "由 pentrack 通过双写钩子同步到平台的漏洞（worker=dsh-sync）",
