@@ -51,6 +51,7 @@ import type {
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
+import { AttackSituationRow } from "./_components/attack-situation-row";
 import { EnvironmentLifecycleRow } from "./_components/environment-lifecycle-row";
 
 // ── chart constants ───────────────────────────────────────────────────────────
@@ -205,6 +206,13 @@ export default function DashboardPage() {
   const [sandboxStatus, setSandboxStatus] = React.useState<SandboxGlobalStatus | null>(null);
   const [activeRetests, setActiveRetests] = React.useState<ActiveFindingRetest[]>([]);
   const [dshStatus, setDshStatus] = React.useState<DSHStatus | null>(null);
+  const [projectSummary, setProjectSummary] = React.useState<{
+    total_assets: number;
+    total_projects: number;
+    total_directions: number;
+    unassigned: number;
+    projects: { project_id: number; project_name: string; total: number; directions: number }[];
+  } | null>(null);
 
   React.useEffect(() => {
     let alive = true;
@@ -369,7 +377,7 @@ export default function DashboardPage() {
     let alive = true;
     const load = async () => {
       try {
-        const [traf, counts, agentList, mcpList, skillList, toolList, profileList, usage] = await Promise.all([
+        const [traf, counts, agentList, mcpList, skillList, toolList, profileList, usage, summary] = await Promise.all([
           api.traffic(0, 50),
           api.assetCounts(),
           api.agents(),
@@ -378,9 +386,11 @@ export default function DashboardPage() {
           api.tools(),
           api.llmProfiles(),
           api.usageStats(365),
+          api.assetProjectSummary().catch(() => null),
         ]);
         if (!alive) return;
         setTraffic(traf.exchanges ?? []);
+        setProjectSummary(summary);
         setAssetCounts(counts ?? {});
         setAgents(agentList);
         setMcpServers(mcpList);
@@ -765,6 +775,14 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* ── 攻击态势中心（对照原项目截图 8ff35d05）── */}
+      <AttackSituationRow
+        summary={projectSummary}
+        findings={findings}
+        runningTasks={tasksByStatus.running ?? 0}
+        taskTotal={taskTotal}
+      />
 
       {/* ── DSH 内核状态卡（结合点：DSH 内核桥 /api/dsh/status） ── */}
       <DSHStatusCard status={dshStatus} />
