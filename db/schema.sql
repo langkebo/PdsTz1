@@ -1787,3 +1787,14 @@ CREATE INDEX IF NOT EXISTS idx_dsh_fact_edges_project ON dsh_project_fact_edges(
 -- PdsTz 按项目统计/筛选漏洞时用。ALTER 幂等（旧库也补上）。
 ALTER TABLE findings ADD COLUMN IF NOT EXISTS project_id BIGINT REFERENCES dsh_projects(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS idx_findings_project ON findings(project_id);
+
+-- 项目↔资产 关联（资产按项目汇总视图 / 资产管理「按项目」用）：
+-- pentrack 双写调 POST /api/assets/import 带 project_id 时，资产 upsert 后在这里
+-- 记一条归属关系（资产本身仍按 type 存 assets 表，一份资产可归属多个项目）。
+CREATE TABLE IF NOT EXISTS dsh_project_assets (
+    project_id BIGINT NOT NULL REFERENCES dsh_projects(id) ON DELETE CASCADE,
+    asset_id   BIGINT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (project_id, asset_id)
+);
+CREATE INDEX IF NOT EXISTS idx_dsh_project_assets_asset ON dsh_project_assets(asset_id);

@@ -371,14 +371,29 @@ func (s *Server) listAssets(w http.ResponseWriter, r *http.Request) {
 		// task_id scopes the DSL search to a task's assets (the task detail
 		// "测试资产" search); 0 means the global asset view.
 		taskID, _ := strconv.ParseInt(q.Get("task_id"), 10, 64)
-		total, err = as.CountDSL(dsl, typ, taskID)
-		if err == nil && offset < total {
-			assets, err = as.QueryDSL(dsl, typ, taskID, limit, offset)
+		projectID, _ := strconv.ParseInt(q.Get("project_id"), 10, 64)
+		if projectID > 0 {
+			total, err = as.CountDSLForProject(dsl, typ, projectID)
+			if err == nil && offset < total {
+				assets, err = as.QueryDSLForProject(dsl, typ, projectID, limit, offset)
+			}
+		} else {
+			total, err = as.CountDSL(dsl, typ, taskID)
+			if err == nil && offset < total {
+				assets, err = as.QueryDSL(dsl, typ, taskID, limit, offset)
+			}
 		}
 	} else {
 		companyID, _ := strconv.ParseInt(q.Get("company_id"), 10, 64)
 		taskID, _ := strconv.ParseInt(q.Get("task_id"), 10, 64)
+		projectID, _ := strconv.ParseInt(q.Get("project_id"), 10, 64)
 		switch {
+		case projectID > 0:
+			// 「资产按项目汇总」视图：按项目归属过滤（dsh_project_assets）。
+			total, err = as.CountByProject(projectID, typ)
+			if err == nil && offset < total {
+				assets, err = as.QueryByProject(projectID, typ, limit, offset)
+			}
 		case companyID > 0:
 			total, err = as.CountByCompany(companyID, typ)
 			if err == nil && offset < total {
@@ -423,7 +438,11 @@ func (s *Server) assetCounts(w http.ResponseWriter, r *http.Request) {
 	}
 	var counts map[string]int
 	var err error
-	if taskID, _ := strconv.ParseInt(r.URL.Query().Get("task_id"), 10, 64); taskID > 0 {
+	q := r.URL.Query()
+	if projectID, _ := strconv.ParseInt(q.Get("project_id"), 10, 64); projectID > 0 {
+		// 按项目汇总视图：tab 徽标只统计该项目下资产。
+		counts, err = as.CountsByTypeForProject(projectID)
+	} else if taskID, _ := strconv.ParseInt(q.Get("task_id"), 10, 64); taskID > 0 {
 		counts, err = as.CountsByTypeForTask(taskID)
 	} else {
 		counts, err = as.CountsByType()
@@ -433,6 +452,73 @@ func (s *Server) assetCounts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, counts)
+}
+
+// =====================================================================
+// GET /api/assets/projects —— 「资产按项目汇总」视图数据
+// =====================================================================
+
+// assetProjectSummary 是「资产按项目汇总」里单个项目的行。
+type assetProjectSummary struct {
+	ProjectID   int64            `json:"project_id"`
+	ProjectName string           `json:"project_name"`
+	Total       int              `json:"total"`
+	ByType      map[string]int   `json:"by_type"`
+	LastSeen    string           `json:"last_seen,omitempty"`
+	Directions  int              `json:"directions"`
+}
+
+func (s *Server) assetProjectSummary(w http.ResponseWriter, r *http.Request) {
+	as := s.assetStore()
+	if as == nil {
+		writeErr(w, 503, "database unavailable")
+		return
+	}
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	items, err := as.ProjectAssetSummaries()
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	// 方向数：项目下事实的 distinct category（pentrack 双写的 target/auth/infra/business/... 分类）。
+	dirs := map[int64]int{}
+	if rows, derr := pg.Query(`SELECT project_id, count(DISTINCT NULLIF(category,'')) FROM dsh_project_facts GROUP BY project_id`); derr == nil {
+		for rows.Next() {
+			var pid int64
+			var n int
+			if err := rows.Scan(&pid, &n); err == nil {
+				dirs[pid] = n
+			}
+		}
+		rows.Close()
+	}
+	out := make([]assetProjectSummary, 0, len(items))
+	totalAssets, attached := 0, 0
+	for _, it := range items {
+		out = append(out, assetProjectSummary{
+			ProjectID: it.ProjectID, ProjectName: it.ProjectName, Total: it.Total,
+			ByType: it.ByType, LastSeen: it.LastSeen, Directions: dirs[it.ProjectID],
+		})
+		attached += it.Total
+	}
+	_ = pg.QueryRow(`SELECT count(*) FROM assets`).Scan(&totalAssets)
+	// 全局方向数：所有项目事实的 distinct category 合计（无事实时为 0）。
+	totalDirs := 0
+	_ = pg.QueryRow(`SELECT count(DISTINCT NULLIF(category,'')) FROM dsh_project_facts`).Scan(&totalDirs)
+	unassigned := totalAssets - attached
+	if unassigned < 0 {
+		unassigned = 0
+	}
+	writeJSON(w, 200, map[string]any{
+		"projects":         out,
+		"total_assets":     totalAssets,
+		"total_projects":   len(out),
+		"total_directions": totalDirs,
+		"unassigned":       unassigned,
+	})
 }
 
 // =====================================================================

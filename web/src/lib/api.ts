@@ -892,16 +892,34 @@ export const api = {
 
   // ---- assets ----
   // Server-side paginated: pass limit/offset, get back the page + full match total.
-  assets: (type = "", limit = 50, offset = 0) =>
-    get<{ count: number; total: number; assets: Asset[] }>(`/assets?type=${type}&limit=${limit}&offset=${offset}`).then(
-      (r) => ({ assets: r?.assets ?? [], total: r?.total ?? r?.count ?? 0 }),
-    ),
-  searchAssets: (dsl: string, type = "", limit = 50, offset = 0) =>
+  assets: (type = "", limit = 50, offset = 0, projectId = "") =>
     get<{ count: number; total: number; assets: Asset[] }>(
-      `/assets?dsl=${encodeURIComponent(dsl)}${type ? `&type=${encodeURIComponent(type)}` : ""}&limit=${limit}&offset=${offset}`,
+      `/assets?type=${type}&limit=${limit}&offset=${offset}${projectId ? `&project_id=${encodeURIComponent(projectId)}` : ""}`,
     ).then((r) => ({ assets: r?.assets ?? [], total: r?.total ?? r?.count ?? 0 })),
-  assetCounts: (taskId = "") =>
-    get<Record<string, number>>(`/assets/counts${taskId ? `?task_id=${encodeURIComponent(taskId)}` : ""}`),
+  searchAssets: (dsl: string, type = "", limit = 50, offset = 0, projectId = "") =>
+    get<{ count: number; total: number; assets: Asset[] }>(
+      `/assets?dsl=${encodeURIComponent(dsl)}${type ? `&type=${encodeURIComponent(type)}` : ""}${projectId ? `&project_id=${encodeURIComponent(projectId)}` : ""}&limit=${limit}&offset=${offset}`,
+    ).then((r) => ({ assets: r?.assets ?? [], total: r?.total ?? r?.count ?? 0 })),
+  assetCounts: (taskId = "", projectId = "") =>
+    get<Record<string, number>>(
+      `/assets/counts${taskId ? `?task_id=${encodeURIComponent(taskId)}` : projectId ? `?project_id=${encodeURIComponent(projectId)}` : ""}`,
+    ),
+  // 「资产按项目汇总」视图（汇总版）：所有项目的资产数/方向数/按类型分布。
+  assetProjectSummary: () =>
+    get<{
+      projects: { project_id: number; project_name: string; total: number; by_type: Record<string, number>; last_seen?: string; directions: number }[];
+      total_assets: number;
+      total_projects: number;
+      total_directions: number;
+      unassigned: number;
+    }>("/assets/projects"),
+  // 按项目筛选资产（分开版 / 项目详情）：GET /api/assets?project_id=...
+  projectAssets: (projectId: string | number, type = "", limit = 50, offset = 0) =>
+    get<{ count: number; total: number; assets: Asset[] }>(
+      `/assets?project_id=${encodeURIComponent(String(projectId))}${type ? `&type=${encodeURIComponent(type)}` : ""}&limit=${limit}&offset=${offset}`,
+    ).then((r) => ({ assets: r?.assets ?? [], total: r?.total ?? r?.count ?? 0 })),
+  projectAssetCounts: (projectId: string | number) =>
+    get<Record<string, number>>(`/assets/counts?project_id=${encodeURIComponent(String(projectId))}`),
   deleteAssets: (ids: number[]) =>
     http<{ deleted: number }>("/assets", { method: "DELETE", body: JSON.stringify({ ids }) }),
   // task-scoped view of the same endpoint — server-side paginated like `assets`

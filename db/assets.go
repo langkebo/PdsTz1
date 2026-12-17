@@ -1386,6 +1386,185 @@ func (s *AssetStore) GetByIDs(ids []int64) ([]*Asset, error) {
 	return scanAssets(rows)
 }
 
+// =====================================================================
+// 项目↔资产 关联（dsh_project_assets）：资产按项目汇总视图用
+// =====================================================================
+
+// ProjectAssetSummary 是一个项目下的资产汇总（按 type 分组计数）。
+type ProjectAssetSummary struct {
+	ProjectID   int64            `json:"project_id"`
+	ProjectName string           `json:"project_name"`
+	Total       int              `json:"total"`
+	ByType      map[string]int   `json:"by_type"`
+	LastSeen    string           `json:"last_seen,omitempty"`
+}
+
+// AttachAssetToProject 幂等地把资产挂到项目下（pentrack 双写资产导入时调用）。
+func (s *AssetStore) AttachAssetToProject(projectID, assetID int64) error {
+	if projectID <= 0 || assetID <= 0 {
+		return nil
+	}
+	_, err := s.db.Exec(`
+INSERT INTO dsh_project_assets(project_id, asset_id) VALUES ($1, $2)
+ON CONFLICT (project_id, asset_id) DO NOTHING`, projectID, assetID)
+	return err
+}
+
+// DetachAssetFromProject 解除资产与项目的归属（资产本身保留）。
+func (s *AssetStore) DetachAssetFromProject(projectID, assetID int64) (int64, error) {
+	res, err := s.db.Exec(`DELETE FROM dsh_project_assets WHERE project_id=$1 AND asset_id=$2`, projectID, assetID)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+// QueryByProject 返回项目下的资产（可按 type 过滤），分页同 QueryByType。
+func (s *AssetStore) QueryByProject(projectID int64, typ string, limit, offset int) ([]*Asset, error) {
+	q := assetSelectCols + ` JOIN dsh_project_assets pa ON pa.asset_id = assets.id WHERE pa.project_id = $1`
+	args := []any{projectID}
+	if typ != "" {
+		args = append(args, typ)
+		q += fmt.Sprintf(` AND assets.type = $%d`, len(args))
+	}
+	q += pageClause(&args, limit, offset)
+	rows, err := s.db.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanAssets(rows)
+}
+
+// CountByProject 返回项目下资产总数（按 type 过滤可选）。
+func (s *AssetStore) CountByProject(projectID int64, typ string) (int, error) {
+	q := `SELECT count(*) FROM dsh_project_assets pa JOIN assets a ON a.id = pa.asset_id WHERE pa.project_id = $1`
+	args := []any{projectID}
+	if typ != "" {
+		args = append(args, typ)
+		q += fmt.Sprintf(` AND a.type = $%d`, len(args))
+	}
+	var n int
+	err := s.db.QueryRow(q, args...).Scan(&n)
+	return n, err
+}
+
+// CountDSLForProject 与 CountDSL 相同，但额外限定在项目归属内（资产按项目汇总+DSL 搜索）。
+func (s *AssetStore) CountDSLForProject(dsl, typ string, projectID int64) (int, error) {
+	node, err := ParseDSL(dsl)
+	if err != nil {
+		return 0, err
+	}
+	where, args, err := buildDSLWhere(node)
+	if err != nil {
+		return 0, err
+	}
+	where = "(" + where + ")"
+	args = append(args, projectID)
+	where += fmt.Sprintf(" AND EXISTS (SELECT 1 FROM dsh_project_assets pa WHERE pa.asset_id = assets.id AND pa.project_id = $%d)", len(args))
+	if typ != "" {
+		args = append(args, typ)
+		where += fmt.Sprintf(" AND type = $%d", len(args))
+	}
+	var n int
+	err = s.db.QueryRow("SELECT count(*) FROM assets WHERE "+where, args...).Scan(&n)
+	return n, err
+}
+
+// QueryDSLForProject 与 QueryDSL 相同，但额外限定在项目归属内。
+func (s *AssetStore) QueryDSLForProject(dsl, typ string, projectID int64, limit, offset int) ([]*Asset, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	node, err := ParseDSL(dsl)
+	if err != nil {
+		return nil, err
+	}
+	where, args, err := buildDSLWhere(node)
+	if err != nil {
+		return nil, err
+	}
+	where = "(" + where + ")"
+	args = append(args, projectID)
+	where += fmt.Sprintf(" AND EXISTS (SELECT 1 FROM dsh_project_assets pa WHERE pa.asset_id = assets.id AND pa.project_id = $%d)", len(args))
+	if typ != "" {
+		args = append(args, typ)
+		where += fmt.Sprintf(" AND type = $%d", len(args))
+	}
+	args = append(args, limit, offset)
+	q := assetSelectCols + " WHERE " + where +
+		fmt.Sprintf(" ORDER BY last_seen DESC, id DESC LIMIT $%d OFFSET $%d", len(args)-1, len(args))
+	rows, err := s.db.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanAssets(rows)
+}
+
+// CountsByTypeForProject 返回项目下各 type 的资产计数（资产页 tab 徽标用）。
+func (s *AssetStore) CountsByTypeForProject(projectID int64) (map[string]int, error) {
+	rows, err := s.db.Query(`
+SELECT a.type, COUNT(*) FROM dsh_project_assets pa JOIN assets a ON a.id = pa.asset_id
+WHERE pa.project_id = $1 GROUP BY a.type`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanTypeCounts(rows)
+}
+
+// ProjectAssetSummaries 返回所有项目的资产汇总（按 type 分组 + 最近更新时间），
+// 供「资产按项目汇总视图」列表展示。没有资产的项目也会返回（total=0）。
+// 查询按 (project, type) 分组，Go 侧再按项目聚合（项目数/类型数都很小）。
+func (s *AssetStore) ProjectAssetSummaries() ([]ProjectAssetSummary, error) {
+	rows, err := s.db.Query(`
+SELECT p.id, p.name, COALESCE(a.type, ''), COUNT(a.id), COALESCE(MAX(a.last_seen)::text, '')
+FROM dsh_projects p
+LEFT JOIN dsh_project_assets pa ON pa.project_id = p.id
+LEFT JOIN assets a ON a.id = pa.asset_id
+GROUP BY p.id, p.name, a.type
+ORDER BY p.id DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	byID := map[int64]*ProjectAssetSummary{}
+	order := []int64{}
+	for rows.Next() {
+		var pid int64
+		var pname, typ, lastSeen string
+		var cnt int
+		if err := rows.Scan(&pid, &pname, &typ, &cnt, &lastSeen); err != nil {
+			return nil, err
+		}
+		it, ok := byID[pid]
+		if !ok {
+			it = &ProjectAssetSummary{ProjectID: pid, ProjectName: pname, ByType: map[string]int{}}
+			byID[pid] = it
+			order = append(order, pid)
+		}
+		if typ != "" && cnt > 0 {
+			it.ByType[typ] += cnt
+			it.Total += cnt
+			if lastSeen > it.LastSeen {
+				it.LastSeen = lastSeen
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := make([]ProjectAssetSummary, 0, len(order))
+	for _, pid := range order {
+		out = append(out, *byID[pid])
+	}
+	return out, nil
+}
+
 // DeleteByCompanyID hard-deletes all assets belonging to a company. Returns rows deleted.
 func (s *AssetStore) DeleteByCompanyID(companyID int64) (int64, error) {
 	res, err := s.db.Exec(`DELETE FROM assets WHERE company_id = $1`, companyID)

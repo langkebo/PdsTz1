@@ -1,12 +1,17 @@
 "use client";
 import * as React from "react";
 
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 
 import {
+  ArrowRightIcon,
   BuildingIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  CompassIcon,
+  FolderKanbanIcon,
+  LayersIcon,
   GlobeIcon,
   KeyRoundIcon,
   LayoutTemplateIcon,
@@ -63,7 +68,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { type UITranslate, useUITranslation } from "@/i18n/use-ui-translation";
 import { api } from "@/lib/api";
 import { parseCompanyScopeText } from "@/lib/company-scope";
-import type { Asset, Company, CompanyScopeRule } from "@/lib/types";
+import type { Asset, Company, CompanyScopeRule, DSHProject } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const METHOD_COLOR: Record<string, string> = {
@@ -162,18 +167,42 @@ function AssetsContent() {
   const assetsRequestRef = React.useRef(0);
   const [rowsTab, setRowsTab] = React.useState("");
 
-  // asset selection & delete
-  const [selected, setSelected] = React.useState<Set<number>>(new Set());
-  const [deleteIds, setDeleteIds] = React.useState<number[]>([]);
-  const [deleteOpen, setDeleteOpen] = React.useState(false);
-  const [deleting, setDeleting] = React.useState(false);
+  // 资产按项目汇总视图（对照原项目截图 39021400「汇总版 / 分开版」）：
+  //   summary  = 汇总版：统计卡（资产/项目/方向）+ 按项目列出资产；
+  //   separate = 分开版：沿用按类型 Tab 的资产表，可用 project_id 过滤到单个项目。
+  const [view, setView] = React.useState<"summary" | "separate">("summary");
+  const [projectId, setProjectId] = React.useState("");
+  const [projects, setProjects] = React.useState<DSHProject[]>([]);
+  const [summary, setSummary] = React.useState<{
+    projects: {
+      project_id: number;
+      project_name: string;
+      total: number;
+      by_type: Record<string, number>;
+      last_seen?: string;
+      directions: number;
+    }[];
+    total_assets: number;
+    total_projects: number;
+    total_directions: number;
+    unassigned: number;
+  } | null>(null);
+  const [summaryLoading, setSummaryLoading] = React.useState(false);
 
-  // company delete
-  const [companyDeleteTarget, setCompanyDeleteTarget] = React.useState<Company | null>(null);
-  const [companyDeleteAssets, setCompanyDeleteAssets] = React.useState(false);
-  const [companyDeleting, setCompanyDeleting] = React.useState(false);
+  const loadSummary = React.useCallback(() => {
+    setSummaryLoading(true);
+    Promise.all([api.projects().catch(() => []), api.assetProjectSummary().catch(() => null)])
+      .then(([plist, s]) => {
+        setProjects(plist);
+        setSummary(s);
+      })
+      .finally(() => setSummaryLoading(false));
+  }, []);
 
-  // Companies + per-type counts (tab badges) — loaded on demand, no background polling.
+  React.useEffect(() => {
+    loadSummary();
+  }, [loadSummary]);
+
   const loadMeta = React.useCallback(() => {
     api
       .companiesPage({ page: companyPage + 1, limit: companySize })
@@ -185,19 +214,31 @@ function AssetsContent() {
         /* Keep the last successful company snapshot on a transient failure. */
       });
     api
-      .assetCounts()
+      .assetCounts(undefined, projectId)
       .then(setCounts)
       .catch(() => {
         /* Keep the last successful counters on a transient failure. */
       });
-  }, [companyPage, companySize]);
+  }, [companyPage, companySize, projectId]);
 
-  // Manual refresh: reload counts/companies and re-fetch the current page.
+  // asset selection & delete
+  const [selected, setSelected] = React.useState<Set<number>>(new Set());
+  const [deleteIds, setDeleteIds] = React.useState<number[]>([]);
+  const [deleteOpen, setDeleteOpen] = React.useState(false);
+  const [deleting, setDeleting] = React.useState(false);
+
+  // company delete
+  const [companyDeleteTarget, setCompanyDeleteTarget] = React.useState<Company | null>(null);
+  const [companyDeleteAssets, setCompanyDeleteAssets] = React.useState(false);
+  const [companyDeleting, setCompanyDeleting] = React.useState(false);
+
+  // Manual refresh: reload counts/companies/summary and re-fetch the current page.
   const refresh = React.useCallback(() => {
     loadMeta();
+    loadSummary();
     setRefreshKey((k) => k + 1);
     setSelected(new Set());
-  }, [loadMeta]);
+  }, [loadMeta, loadSummary]);
 
   const toggleSelect = (id: number) => {
     setSelected((prev) => {
@@ -282,7 +323,7 @@ function AssetsContent() {
   }, [tab, assetTarget]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: these controls intentionally reset server pagination.
-  React.useEffect(() => setPage(0), [tab, size, query]);
+  React.useEffect(() => setPage(0), [tab, size, query, projectId]);
 
   const dslMode = query.trim() !== "";
 
@@ -296,7 +337,9 @@ function AssetsContent() {
     const offset = page * size;
     const run = async () => {
       try {
-        const r = dsl ? await api.searchAssets(dsl, tab, size, offset) : await api.assets(tab, size, offset);
+        const r = dsl
+          ? await api.searchAssets(dsl, tab, size, offset, projectId)
+          : await api.assets(tab, size, offset, projectId);
         if (assetsRequestRef.current !== request) return;
         setRows(r.assets);
         setRowsTab(tab);
@@ -320,7 +363,7 @@ function AssetsContent() {
       clearTimeout(tid);
       if (assetsRequestRef.current === request) assetsRequestRef.current++;
     };
-  }, [tab, page, size, query, refreshKey]);
+  }, [tab, page, size, query, refreshKey, projectId]);
 
   React.useEffect(() => {
     if (tab === "company") return;
@@ -394,7 +437,7 @@ function AssetsContent() {
             {ui("screen.76e547a8fa5463")}
             <span className="tabular-nums">{totalAssets}</span> {ui("screen.a5670ed30b06da")}
           </span>
-          {tab !== "company" ? (
+          {view === "separate" && tab !== "company" ? (
             <Button
               variant="outline"
               size="sm"
@@ -405,19 +448,100 @@ function AssetsContent() {
               {ui("screen.66f5c497a338d1")}
             </Button>
           ) : null}
-          {selected.size > 0 && (
+          {view === "separate" && selected.size > 0 && (
             <Button variant="destructive" size="sm" onClick={() => openDelete(Array.from(selected) as number[])}>
               <Trash2Icon className="size-3.5" /> {ui("screen.4f879b6a4b1d4e")}
               {selected.size})
             </Button>
           )}
-          <Button variant="outline" size="sm" onClick={refresh} disabled={loading}>
-            <RefreshCwIcon className={cn("size-4", loading && "animate-spin")} /> {ui("screen.aee88743413144")}
+          <Button variant="outline" size="sm" onClick={refresh} disabled={loading || summaryLoading}>
+            <RefreshCwIcon className={cn("size-4", (loading || summaryLoading) && "animate-spin")} />{" "}
+            {ui("screen.aee88743413144")}
           </Button>
           <CompanyDialog onSaved={refresh} />
         </div>
       </div>
 
+      {/* 视图切换：汇总版（按项目）/ 分开版（按类型）——对照原项目截图 39021400 */}
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="inline-flex items-center rounded-lg bg-muted p-[3px]">
+          <button
+            type="button"
+            onClick={() => setView("summary")}
+            className={cn(
+              "rounded-md px-3 py-1 text-sm font-medium transition-colors",
+              view === "summary"
+                ? "bg-primary text-primary-foreground shadow-sm"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {ui("assets.viewSummary")}
+          </button>
+          <button
+            type="button"
+            onClick={() => setView("separate")}
+            className={cn(
+              "rounded-md px-3 py-1 text-sm font-medium transition-colors",
+              view === "separate"
+                ? "bg-primary text-primary-foreground shadow-sm"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {ui("assets.viewSeparate")}
+          </button>
+        </div>
+        {view === "separate" ? (
+          <>
+            <Select
+              value={projectId || "__all__"}
+              onValueChange={(v) => {
+                setProjectId(v === "__all__" ? "" : v);
+                setSelected(new Set());
+              }}
+            >
+              <SelectTrigger size="sm" className="h-8 w-56">
+                <SelectValue placeholder={ui("assets.allProjects")} />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  <SelectItem value="__all__">{ui("assets.allProjects")}</SelectItem>
+                  {projects.map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {p.name}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+            {projectId ? (
+              <Badge variant="secondary" className="gap-1 text-xs">
+                {ui("assets.viewingProject", { name: projects.find((p) => p.id === projectId)?.name ?? projectId })}
+                <button
+                  type="button"
+                  className="ml-1 text-muted-foreground hover:text-foreground"
+                  onClick={() => setProjectId("")}
+                  aria-label={ui("assets.clearProjectFilter")}
+                >
+                  ×
+                </button>
+              </Badge>
+            ) : null}
+          </>
+        ) : null}
+      </div>
+
+      {view === "summary" ? (
+        <AssetProjectSummaryView
+          summary={summary}
+          loading={summaryLoading}
+          onOpenProject={(id) => {
+            setProjectId(id);
+            setTab("root_domain");
+            setView("separate");
+          }}
+          onViewSeparate={() => setView("separate")}
+        />
+      ) : (
       <Tabs value={tab} onValueChange={setTab} className="flex min-h-0 flex-1 flex-col gap-4">
         <div className="overflow-x-auto overflow-y-hidden">
           <TabsList variant="default">
@@ -898,6 +1022,7 @@ function AssetsContent() {
           </AssetCard>
         </TabsContent>
       </Tabs>
+      )}
 
       <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
         <AlertDialogContent>
@@ -1393,6 +1518,171 @@ function AppendScopeDialog({ company, onSaved }: { company: Company; onSaved: ()
       </DialogContent>
     </Dialog>
   );
+}
+
+// 资产按项目汇总视图（对照原项目截图 39021400「汇总版」）：
+//   统计卡「资产 / 项目 / 方向」+ 各项目资产汇总（按类型分布徽标 + 最近更新）+ 未归属提示。
+//   点击项目进入「分开版」（按类型 tab 且 project_id 过滤）。
+type ProjectSummaryItem = {
+  project_id: number;
+  project_name: string;
+  total: number;
+  by_type: Record<string, number>;
+  last_seen?: string;
+  directions: number;
+};
+
+const ASSET_TYPE_LABELS: Record<string, [string, string]> = {
+  root_domain: ["根域名", "Root domain"],
+  ip: ["IP", "IP"],
+  subdomain: ["子域名", "Subdomain"],
+  app: ["应用", "Application"],
+  service: ["服务", "Service"],
+  endpoint: ["接口", "Endpoint"],
+};
+
+function AssetProjectSummaryView({
+  summary,
+  loading,
+  onOpenProject,
+  onViewSeparate,
+}: {
+  summary: {
+    projects: ProjectSummaryItem[];
+    total_assets: number;
+    total_projects: number;
+    total_directions: number;
+    unassigned: number;
+  } | null;
+  loading: boolean;
+  onOpenProject: (id: string) => void;
+  onViewSeparate: () => void;
+}) {
+  const { ui, i18n } = useUITranslation();
+  const isEn = /^en(?:-|$)/i.test(i18n.resolvedLanguage ?? i18n.language ?? "");
+  const projects = summary?.projects ?? [];
+  const typeLabel = (t: string) => (isEn ? ASSET_TYPE_LABELS[t]?.[1] : ASSET_TYPE_LABELS[t]?.[0]) ?? t;
+
+  const cards = [
+    {
+      key: "assets",
+      value: summary?.total_assets ?? 0,
+      label: ui("assets.statAssets"),
+      icon: LayersIcon,
+      danger: true,
+    },
+    {
+      key: "projects",
+      value: summary?.total_projects ?? 0,
+      label: ui("assets.statProjects"),
+      icon: FolderKanbanIcon,
+      danger: false,
+    },
+    {
+      key: "directions",
+      value: summary?.total_directions ?? 0,
+      label: ui("assets.statDirections"),
+      icon: CompassIcon,
+      danger: false,
+    },
+  ];
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto">
+      {/* 统计卡：资产 / 项目 / 方向 */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        {cards.map((c) => (
+          <Card key={c.key} className="gap-1 px-5 py-4">
+            <div className={cn("text-3xl font-bold tabular-nums", c.danger && "text-[#e60012]")}>
+              {loading && !summary ? "…" : c.value.toLocaleString()}
+            </div>
+            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <c.icon className="size-3.5" />
+              {c.label}
+            </div>
+          </Card>
+        ))}
+      </div>
+
+      {/* 项目列表 */}
+      {loading && projects.length === 0 ? (
+        <div className="text-muted-foreground py-16 text-center text-sm">{ui("screen.4927a53bcc886a")}</div>
+      ) : projects.length === 0 ? (
+        <div className="flex flex-col items-center justify-center gap-3 py-16 text-center">
+          <FolderKanbanIcon className="text-muted-foreground/40 size-10" />
+          <p className="text-sm font-medium">{ui("assets.noProjects")}</p>
+          <p className="text-muted-foreground max-w-md text-xs">{ui("assets.noProjectsHint")}</p>
+          <Link href="/function/projects" className="text-primary text-xs hover:underline">
+            {ui("assets.goProjects")}
+          </Link>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {projects.map((p) => (
+            <Card key={p.project_id} className="gap-3 px-5 py-4">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="truncate text-sm font-semibold">{p.project_name}</div>
+                  <div className="text-muted-foreground mt-0.5 text-[11px] tabular-nums">
+                    {ui("assets.summaryDirections")} {p.directions} · {ui("assets.statAssets")} {p.total}
+                  </div>
+                </div>
+                <Button size="sm" variant="ghost" className="h-7 shrink-0 px-2 text-xs" onClick={() => onOpenProject(String(p.project_id))}>
+                  {ui("assets.summaryOpen")}
+                  <ArrowRightIcon className="size-3.5" />
+                </Button>
+              </div>
+              {p.total > 0 ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {Object.entries(p.by_type)
+                    .filter(([, n]) => n > 0)
+                    .map(([t, n]) => (
+                      <Badge key={t} variant="secondary" className="text-[10px]">
+                        {typeLabel(t)} <span className="ml-1 tabular-nums">{n}</span>
+                      </Badge>
+                    ))}
+                </div>
+              ) : (
+                <div className="text-muted-foreground text-xs">{ui("assets.summaryEmpty")}</div>
+              )}
+              <div className="text-muted-foreground flex items-center justify-between border-t pt-2 text-[10px]">
+                <span>
+                  {ui("assets.summaryUpdated")} {p.last_seen ? fmtDate(p.last_seen) : "—"}
+                </span>
+                {p.total === 0 ? (
+                  <Link
+                    href={`/function/findings?project=${encodeURIComponent(String(p.project_id))}`}
+                    className="hover:text-foreground"
+                  >
+                    {ui("projects.viewFindings")}
+                  </Link>
+                ) : null}
+              </div>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      {/* 未归属资产提示 */}
+      {summary && summary.unassigned > 0 ? (
+        <div className="text-muted-foreground flex items-center justify-between rounded-md border px-3 py-2 text-xs">
+          <span>
+            {ui("assets.summaryUnassigned")} <span className="font-semibold tabular-nums">{summary.unassigned}</span>
+          </span>
+          <button type="button" className="text-primary hover:underline" onClick={onViewSeparate}>
+            {ui("assets.viewSeparate")}
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function fmtDate(ts: string): string {
+  if (!ts) return "—";
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return ts;
+  return d.toLocaleDateString(undefined, { year: "numeric", month: "2-digit", day: "2-digit" });
 }
 
 export default function AssetsPage() {

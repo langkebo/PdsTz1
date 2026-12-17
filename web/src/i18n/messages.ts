@@ -363,6 +363,31 @@ export const messages = {
     "删除「{{name}}」及其全部事实与事实边；关联漏洞保留但不再归属该项目。",
     "Delete “{{name}}” with all its facts and edges; linked findings are kept but unlinked.",
   ],
+
+  // ── 资产按项目汇总（对照原项目截图 39021400「汇总版 / 分开版」）──
+  "assets.viewSummary": ["汇总版", "Summary"],
+  "assets.viewSeparate": ["分开版", "Detailed"],
+  "assets.allProjects": ["全部渗透项目", "All pentest projects"],
+  "assets.allProjectsShort": ["全部项目", "All projects"],
+  "assets.noProjects": ["暂无渗透项目", "No pentest projects yet"],
+  "assets.noProjectsHint": [
+    "项目由 DRT 兼容层或 pentrack 双写自动创建，也可以到「项目管理」新建。",
+    "Projects are created by the DRT compatibility layer or pentrack dual-write; you can also add one in Project management.",
+  ],
+  "assets.goProjects": ["去项目管理", "Open project management"],
+  "assets.statAssets": ["资产", "Assets"],
+  "assets.statProjects": ["项目", "Projects"],
+  "assets.statDirections": ["方向", "Directions"],
+  "assets.statUnassigned": ["未归属", "Unassigned"],
+  "assets.summaryAssets": ["资产", "Assets"],
+  "assets.summaryDirections": ["方向", "Directions"],
+  "assets.summaryUpdated": ["最近更新", "Last updated"],
+  "assets.summaryEmpty": ["暂无项目资产", "No project assets"],
+  "assets.summaryOpen": ["进入项目资产", "Open project assets"],
+  "assets.summaryByType": ["类型分布", "By type"],
+  "assets.summaryUnassigned": ["未归属任何项目的资产", "Assets not linked to any project"],
+  "assets.viewingProject": ["当前项目：{{name}}", "Project: {{name}}"],
+  "assets.clearProjectFilter": ["查看全部", "View all"],
 } satisfies Record<string, readonly [string, string]>;
 
 const statuses: Record<string, readonly (readonly [string, string, string])[]> = {

@@ -44,10 +44,11 @@ type dshProject struct {
 	ScopeJSON   string `json:"scope_json,omitempty"`
 	CreatedAt   string `json:"created_at"`
 	UpdatedAt   string `json:"updated_at,omitempty"`
-	// 以下为只读统计（项目管理页用）：事实数 / 漏洞数 / 事实边数。
-	FactCount int `json:"fact_count"`
-	VulnCount int `json:"vuln_count"`
-	EdgeCount int `json:"edge_count"`
+	// 以下为只读统计（项目管理页用）：事实数 / 漏洞数 / 事实边数 / 资产数。
+	FactCount  int `json:"fact_count"`
+	VulnCount  int `json:"vuln_count"`
+	EdgeCount  int `json:"edge_count"`
+	AssetCount int `json:"asset_count"`
 }
 
 func (s *Server) dshListProjects(w http.ResponseWriter, r *http.Request) {
@@ -65,7 +66,8 @@ func (s *Server) dshListProjects(w http.ResponseWriter, r *http.Request) {
 SELECT p.id, p.name, p.description, p.scope_json, p.created_at, p.updated_at,
        (SELECT count(*) FROM dsh_project_facts f WHERE f.project_id = p.id) AS fact_count,
        (SELECT count(*) FROM dsh_project_fact_edges e WHERE e.project_id = p.id) AS edge_count,
-       (SELECT count(*) FROM findings x WHERE x.project_id = p.id) AS vuln_count
+       (SELECT count(*) FROM findings x WHERE x.project_id = p.id) AS vuln_count,
+       (SELECT count(*) FROM dsh_project_assets pa WHERE pa.project_id = p.id) AS asset_count
 FROM dsh_projects p ORDER BY p.id DESC LIMIT $1`, limit)
 	if err != nil {
 		writeErr(w, 500, err.Error())
@@ -78,7 +80,7 @@ FROM dsh_projects p ORDER BY p.id DESC LIMIT $1`, limit)
 		var pid int64
 		var created, updated time.Time
 		if err := rows.Scan(&pid, &p.Name, &p.Description, &p.ScopeJSON, &created, &updated,
-			&p.FactCount, &p.EdgeCount, &p.VulnCount); err != nil {
+			&p.FactCount, &p.EdgeCount, &p.VulnCount, &p.AssetCount); err != nil {
 			writeErr(w, 500, err.Error())
 			return
 		}
@@ -526,23 +528,30 @@ func (s *Server) dshImportAssets(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		var err error
+		var assetID int64
 		switch {
 		case strings.TrimSpace(a.IP) != "":
-			_, err = as.UpsertIP(db.UpsertIPReq{IP: strings.TrimSpace(a.IP)})
+			assetID, err = as.UpsertIP(db.UpsertIPReq{IP: strings.TrimSpace(a.IP)})
 		case strings.TrimSpace(a.Domain) != "":
 			// 域名：有端口/URL 语义 → service；否则当 subdomain 处理（会顺带 upsert root_domain）。
 			if strings.HasPrefix(target, "http://") || strings.HasPrefix(target, "https://") || a.Port > 0 {
-				_, err = as.UpsertHTTPService(db.UpsertHTTPServiceReq{URL: target})
+				assetID, err = as.UpsertHTTPService(db.UpsertHTTPServiceReq{URL: target})
 			} else {
-				_, err = as.UpsertSubdomain(db.UpsertSubdomainReq{Domain: strings.TrimSpace(a.Domain)})
+				assetID, err = as.UpsertSubdomain(db.UpsertSubdomainReq{Domain: strings.TrimSpace(a.Domain)})
 			}
 		default:
 			// host 兜底：按 URL service 处理（https://...）。
-			_, err = as.UpsertHTTPService(db.UpsertHTTPServiceReq{URL: target})
+			assetID, err = as.UpsertHTTPService(db.UpsertHTTPServiceReq{URL: target})
 		}
 		if err != nil {
 			skipped++
 			continue
+		}
+		// 资产↔项目 归属：供「资产按项目汇总」视图使用（一份资产可挂多个项目）。
+		if pidStr := strings.TrimSpace(string(a.ProjectID)); pidStr != "" && pidStr != "0" && assetID > 0 {
+			if pid, perr := strconv.ParseInt(pidStr, 10, 64); perr == nil && pid > 0 {
+				_ = as.AttachAssetToProject(pid, assetID)
+			}
 		}
 		created++
 	}

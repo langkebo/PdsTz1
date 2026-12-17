@@ -2399,4 +2399,5 @@ export interface DSHProject {
   fact_count: number;
   vuln_count: number;
   edge_count: number;
+  asset_count?: number;
 }
