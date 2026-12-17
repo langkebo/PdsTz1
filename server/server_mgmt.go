@@ -958,6 +958,7 @@ func (s *Server) pgRefreshMCP(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
 	if err := s.discoverAndCacheMCP(ctx, target); err != nil {
+		log.Printf("[mcp] %s 刷新失败: %v", target.Name, err)
 		writeErr(w, 502, "工具发现失败："+err.Error())
 		return
 	}
