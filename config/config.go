@@ -34,6 +34,9 @@ type DSH struct {
 	Port int `json:"dsh_port"`
 	// Exe 是 DSH 可执行文件名（相对 Home），默认 DesRedTeam.exe。
 	Exe string `json:"dsh_exe"`
+	// AutoStart 为 true 时，后端启动后自动拉起 DSH 内核（默认 false：由用户
+	// 手动启动或点「启动 DSH」）。需要 Home 已配置。
+	AutoStart bool `json:"dsh_auto_start"`
 }
 
 // Config is the on-disk config file shape.
@@ -176,6 +179,26 @@ func DSHExe() string {
 		return v
 	}
 	return "DesRedTeam.exe"
+}
+
+// DSHAutoStart 返回是否在后端启动后自动拉起 DSH 内核。
+//
+//	env PdsTz_DSH_AUTOSTART(1/true/yes/on) > config file (dsh.dsh_auto_start) > false
+//
+// 默认 false：DSH 是可选增强，未显式开启时保持手动启动。
+func DSHAutoStart() bool {
+	if v := strings.TrimSpace(os.Getenv("PdsTz_DSH_AUTOSTART")); v != "" {
+		return parseBool(v)
+	}
+	return Load().DSH.AutoStart
+}
+
+func parseBool(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "1", "true", "yes", "on":
+		return true
+	}
+	return false
 }
 
 // PostgresDSN resolves the connection string with precedence:

@@ -14,22 +14,62 @@ import (
 
 // dshMcpSeed 描述一个随仓库分发的 stdio MCP server（来自原 DesBot/DSH 的 MCP 能力面）。
 // 目录相对 config.BaseDir()（即二进制所在目录），脚本相对该目录。
+// Env 是种子时写入 mcp_servers.env 的默认环境变量（可为 nil）。已存在的行不会被覆盖，
+// 因此用户改过的 env 永远优先；这里只负责「新装即配好」。
 type dshMcpSeed struct {
 	Name   string
 	Dir    string
 	Script string
+	Env    map[string]string
 }
 
 // dshMcpSeeds 是「ARTEX 后端 + DSH 内核」整合的 MCP 能力面：
 //   - workflow-pipeline：25 个 workflow_* 工具（A 线 fscan/spray/ehole 扫描编排）
-//   - pentrack：20 个工具（项目图谱：项目/事实/资产/漏洞/链路/报告）
+//   - pentrack：25 个工具（项目图谱：项目/事实/资产/漏洞/链路/报告）
+//   - vshell_mcp：DesShell C2 的 MCP（需本机 :8095 的 server_winsvc.exe 在跑）
 //
-// 这两个 server 都是纯 Python stdio MCP，ARTEX 现有 MCP 客户端（mcp_servers 表）
+// 这些 server 都是纯 Python stdio MCP，ARTEX 现有 MCP 客户端（mcp_servers 表）
 // 可直接拉起，无需改内核。默认 enabled=false，由用户在「系统 → MCP」页启用，
 // 避免自动拉起未配置的外部工具链。
 var dshMcpSeeds = []dshMcpSeed{
-	{"workflow-pipeline", "mcp-servers/workflow-pipeline", "mcp_server.py"},
-	{"pentrack", "mcp-servers/pentrack", "mcp_server.py"},
+	{Name: "workflow-pipeline", Dir: "mcp-servers/workflow-pipeline", Script: "mcp_server.py"},
+	{Name: "pentrack", Dir: "mcp-servers/pentrack", Script: "mcp_server.py"},
+	{Name: "vshell_mcp", Dir: "mcp-servers/vshell_mcp", Script: "server.py"},
+}
+
+// dshSeedEnv 返回某个 seed 的默认 env（在 seed 时注入）。
+// pentrack 的双写钩子（core/desredteam_sync.py）默认写死 DRT :8080；PdsTz 的端口
+// 通常不同，这里按当前运行配置注入双写目标，让「装好即能双写」。
+func dshSeedEnv(name string) map[string]string {
+	switch name {
+	case "pentrack":
+		return map[string]string{
+			// 双写目标 = PdsTz 自身（端口来自配置/环境变量，默认 8787）
+			"PENTRACK_DRT_URL":    "http://127.0.0.1:" + selfPort(),
+			"DESREDTEAM_BASE_URL": "http://127.0.0.1:" + selfPort(),
+			// 双写默认开启；口令留空（由用户在「系统 → MCP」页或 .drt_config.json 填）
+			"DESREDTEAM_SYNC": "1",
+			// 双写钩子默认用 admin 登录 DRT；PdsTz 的登录用户名固定是 PdsTz。
+			"DESREDTEAM_USER":   "PdsTz",
+			"PENTRACK_DRT_USER": "PdsTz",
+		}
+	case "vshell_mcp":
+		return map[string]string{
+			// DesShell C2 默认端口（server_winsvc.exe）；token 由用户按需覆盖
+			"VSHELL_URL": "http://127.0.0.1:8095",
+		}
+	}
+	return nil
+}
+
+// selfPort 返回本进程的监听端口（取 PdsTz_PORT 环境变量，默认 8787）。
+// 后端启动时会把 -addr 的端口写进 PdsTz_PORT（见 cmd/pdstz/main.go），
+// 因此这里能拿到真实端口（非默认端口部署时双写目标也不会错）。
+func selfPort() string {
+	if v := strings.TrimSpace(os.Getenv("PdsTz_PORT")); v != "" {
+		return v
+	}
+	return "8787"
 }
 
 // resolvePythonForMCP 解析 MCP server 使用的 Python 解释器：
@@ -104,7 +144,11 @@ func (d *DB) seedDSHMcpServers() error {
 			continue // 仓库未带该 MCP，跳过
 		}
 		args, _ := json.Marshal([]string{script})
-		env, _ := json.Marshal(map[string]string{})
+		seedEnv := dshSeedEnv(s.Name)
+		if seedEnv == nil {
+			seedEnv = map[string]string{}
+		}
+		env, _ := json.Marshal(seedEnv)
 		if _, err := d.Exec(`
 INSERT INTO mcp_servers(name, transport, command, args, env, enabled)
 VALUES ($1, 'stdio', $2, $3, $4, false)
@@ -118,6 +162,15 @@ UPDATE mcp_servers SET command=$2
 WHERE name=$1 AND transport='stdio' AND command<>$2
   AND (command ILIKE '%python%' OR command='')`, s.Name, py); err != nil {
 			return fmt.Errorf("fix dsh mcp %s command: %w", s.Name, err)
+		}
+		// 已存在的行：只补 env 里**缺失**的种子键（右侧已存在的 env 优先，不覆盖用户
+		// 已填的值）。升级路径：早期 seed 的行 env 是 {}，补上双写目标/用户名等默认值。
+		if len(seedEnv) > 0 {
+			if _, err := d.Exec(`
+UPDATE mcp_servers SET env = $2::jsonb || COALESCE(env, '{}'::jsonb)
+WHERE name=$1`, s.Name, string(env)); err != nil {
+				return fmt.Errorf("fill dsh mcp %s env: %w", s.Name, err)
+			}
 		}
 	}
 	return nil

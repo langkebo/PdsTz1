@@ -24,6 +24,7 @@ import (
 	actool "github.com/Autumn-27/norma/tool"
 	"github.com/Autumn-27/norma/transcript"
 	"github.com/langkebo/PdsTz1/agent"
+	"github.com/langkebo/PdsTz1/config"
 	"github.com/langkebo/PdsTz1/db"
 	"github.com/langkebo/PdsTz1/intercept"
 	"github.com/langkebo/PdsTz1/intercept/jev"
@@ -314,6 +315,17 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		// Fill the tool cache for any enabled MCP (notably browser MCP) AFTER
 		// initSandbox so stdio discovery runs inside the sandbox container.
 		go s.discoverEmptyMCPsOnStartup()
+	}
+	// DSH 自动拉起（P0）：显式开启 PdsTz_DSH_AUTOSTART / dsh.dsh_auto_start 且配置了
+	// DSH_HOME 时，在后台拉起 DSH 内核（不阻塞启动；失败只记日志，不影响主服务）。
+	if config.DSHAutoStart() && config.DSHHome() != "" {
+		go func() {
+			if st := s.dsh.start(); st.Error != "" {
+				log.Printf("[dsh] 自动拉起失败: %s", st.Error)
+			} else if st.Running {
+				log.Printf("[dsh] 已自动拉起 DSH 内核（port=%d）", st.Port)
+			}
+		}()
 	}
 	s.ensureProxySupervisor()
 	s.proxyPoolWG.Add(1)
@@ -842,6 +854,19 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/dsh/start", s.postDSHStart)
 	mux.HandleFunc("POST /api/dsh/stop", s.postDSHStop)
 	mux.HandleFunc("GET /api/dsh/port", s.getDSHPort)
+
+	// DSH 双写兼容层（结合点 3）：按 DRT 契约补齐 pentrack 双写钩子调用的接口。
+	// 这些路由在 PdsTz 没有原生实现（PdsTz 用 tasks/findings/assets），为 pentrack
+	// 的 desredteam_sync.py 提供同名兼容 API（详见 server/dsh_compat.go）。
+	mux.HandleFunc("GET /api/projects", s.dshListProjects)
+	mux.HandleFunc("POST /api/projects", s.dshCreateProject)
+	mux.HandleFunc("GET /api/projects/{id}/facts", s.dshListFacts)
+	mux.HandleFunc("POST /api/projects/{id}/facts", s.dshUpsertFact)
+	mux.HandleFunc("PUT /api/projects/{id}/facts/{fid}", s.dshUpdateFact)
+	mux.HandleFunc("GET /api/projects/{id}/fact-edges", s.dshListFactEdges)
+	mux.HandleFunc("POST /api/projects/{id}/fact-edges", s.dshCreateFactEdge)
+	mux.HandleFunc("POST /api/vulnerabilities", s.dshRecordVulnerability)
+	mux.HandleFunc("POST /api/assets/import", s.dshImportAssets)
 	mux.HandleFunc("GET /api/stats", s.stats)
 	mux.HandleFunc("GET /api/system/metrics", s.systemMetrics)
 	mux.HandleFunc("GET /api/logs", s.getLogs)

@@ -109,8 +109,10 @@ func (s *Server) pgCreateConversation(w http.ResponseWriter, r *http.Request) {
 	}
 	req.AgentKey = strings.TrimSpace(req.AgentKey)
 	if req.AgentKey == "" {
-		writeErr(w, 400, "agent_key 不能为空")
-		return
+		// DSH 双写兼容：pentrack 的 desredteam_sync.py 调 POST /api/conversations
+		// 只传 {"title": name}（DRT 契约里 agent_key 可省略）。缺省时落到 auto
+		// （平台操作助手，内置 agent），保证双写能建会话而不 400。
+		req.AgentKey = "auto"
 	}
 	if utf8.RuneCountInString(req.AgentKey) > maxConversationAgentKeyRunes {
 		writeErr(w, 400, fmt.Sprintf("agent_key 最多 %d 个字符", maxConversationAgentKeyRunes))

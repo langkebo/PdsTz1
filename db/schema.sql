@@ -1729,3 +1729,56 @@ CREATE TABLE IF NOT EXISTS mcp_audit_log (
     duration_ms BIGINT NOT NULL DEFAULT 0,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- =====================================================================
+-- DSH 双写兼容层（pentrack → PdsTz）
+--   DRT 平台的 /api/projects、/api/projects/:id/facts、/api/projects/:id/fact-edges、
+--   /api/vulnerabilities、/api/assets/import 这几个接口在 PdsTz 没有对应实现，
+--   但 pentrack 的双写钩子（mcp-servers/pentrack/core/desredteam_sync.py）会调用它们。
+--   这里建表 + 实现同名兼容 API，让 pentrack 双写能真正落到 PdsTz 的 PG。
+-- =====================================================================
+CREATE TABLE IF NOT EXISTS dsh_projects (
+    id          BIGSERIAL PRIMARY KEY,
+    name        TEXT NOT NULL UNIQUE,
+    description TEXT NOT NULL DEFAULT '',
+    scope_json  TEXT NOT NULL DEFAULT '',
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_dsh_projects_name ON dsh_projects(name);
+DROP TRIGGER IF EXISTS trg_dsh_projects_upd ON dsh_projects;
+CREATE TRIGGER trg_dsh_projects_upd BEFORE UPDATE ON dsh_projects
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+CREATE TABLE IF NOT EXISTS dsh_project_facts (
+    id         BIGSERIAL PRIMARY KEY,
+    project_id BIGINT NOT NULL REFERENCES dsh_projects(id) ON DELETE CASCADE,
+    fact_key   TEXT NOT NULL,
+    category   TEXT NOT NULL DEFAULT '',
+    summary    TEXT NOT NULL DEFAULT '',
+    body       TEXT NOT NULL DEFAULT '',
+    confidence TEXT NOT NULL DEFAULT '',
+    source     TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (project_id, fact_key)
+);
+CREATE INDEX IF NOT EXISTS idx_dsh_facts_project ON dsh_project_facts(project_id, id);
+DROP TRIGGER IF EXISTS trg_dsh_facts_upd ON dsh_project_facts;
+CREATE TRIGGER trg_dsh_facts_upd BEFORE UPDATE ON dsh_project_facts
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+CREATE TABLE IF NOT EXISTS dsh_project_fact_edges (
+    id              BIGSERIAL PRIMARY KEY,
+    project_id      BIGINT NOT NULL REFERENCES dsh_projects(id) ON DELETE CASCADE,
+    source_fact_key TEXT NOT NULL,
+    target_fact_key TEXT NOT NULL,
+    edge_type       TEXT NOT NULL DEFAULT '',
+    confidence      TEXT NOT NULL DEFAULT '',
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (project_id, source_fact_key, target_fact_key, edge_type)
+);
+CREATE INDEX IF NOT EXISTS idx_dsh_fact_edges_project ON dsh_project_fact_edges(project_id, id);
+
+-- pentrack 双写漏洞落到 PdsTz 的 findings（复用既有表，不新建）：用 worker 列
+-- 标记来源（dsh-sync），便于区分人工/agent 上报与双写同步的漏洞。

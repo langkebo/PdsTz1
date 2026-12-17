@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"time"
 
@@ -65,6 +66,15 @@ func run() int {
 		proxy   = flag.String("proxy", "127.0.0.1:8788", "traffic recording proxy address (empty to disable)")
 	)
 	flag.Parse()
+
+	// PdsTz_PORT：把监听端口暴露给进程环境，供 MCP 种子（pentrack 双写目标地址）
+	// 等组件引用（db.selfPort()）。端口取自 -addr，默认 8787。
+	// 仅在未显式设置时写入，尊重用户/运维的外部覆盖。
+	if os.Getenv("PdsTz_PORT") == "" {
+		if p := portFromAddr(*addr); p != "" {
+			_ = os.Setenv("PdsTz_PORT", p)
+		}
+	}
 
 	// hand the build version to the server package so GET /api/health can report it
 	// to the frontend top bar.
@@ -175,4 +185,20 @@ func shutdownContext(signalCtx context.Context) (context.Context, context.Cancel
 		}
 	}()
 	return ctx, shutdown
+}
+
+// portFromAddr 从 -addr 值（如 ":8787"、"127.0.0.1:8787"）提取端口号；
+// 解析失败返回空串（调用方跳过，不写 PdsTz_PORT）。
+func portFromAddr(addr string) string {
+	i := strings.LastIndex(addr, ":")
+	if i < 0 || i+1 >= len(addr) {
+		return ""
+	}
+	p := addr[i+1:]
+	for _, c := range p {
+		if c < '0' || c > '9' {
+			return ""
+		}
+	}
+	return p
 }
