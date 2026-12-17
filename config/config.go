@@ -28,11 +28,11 @@ type Database struct {
 // DSH 是独立进程（Electron/Node，默认 :43110），ARTEX 后端通过它做 AI 决策与
 // 工具执行；两者松耦合：HTTP iframe 桥接 + MCP 工具 + 数据双写。
 type DSH struct {
-	// Home 是 DSH 运行目录（含 dsh-home/ 与 DesRedTeam.exe）。为空表示未接入。
+	// Home 是 DSH 运行目录（含 dsh-home/ 与 PdsTzTeam.exe）。为空表示未接入。
 	Home string `json:"dsh_home"`
 	// Port 是 DSH Web 端口，默认 43110。
 	Port int `json:"dsh_port"`
-	// Exe 是 DSH 可执行文件名（相对 Home），默认 DesRedTeam.exe。
+	// Exe 是 DSH 可执行文件名（相对 Home），默认 PdsTzTeam.exe（兼容旧的 DesRedTeam.exe）。
 	Exe string `json:"dsh_exe"`
 	// AutoStart 为 true 时，后端启动后自动拉起 DSH 内核（默认 false：由用户
 	// 手动启动或点「启动 DSH」）。需要 Home 已配置。
@@ -170,7 +170,7 @@ func DSHPort() int {
 	return 43110
 }
 
-// DSHExe 返回 DSH 可执行文件名（相对 DSHHome，默认 DesRedTeam.exe）。
+// DSHExe 返回 DSH 可执行文件名（相对 DSHHome，默认 PdsTzTeam.exe；旧版 DesRedTeam.exe 兼容）。
 func DSHExe() string {
 	if v := strings.TrimSpace(os.Getenv("PdsTz_DSH_EXE")); v != "" {
 		return v
@@ -178,7 +178,7 @@ func DSHExe() string {
 	if v := strings.TrimSpace(Load().DSH.Exe); v != "" {
 		return v
 	}
-	return "DesRedTeam.exe"
+	return "PdsTzTeam.exe"
 }
 
 // DSHAutoStart 返回是否在后端启动后自动拉起 DSH 内核。

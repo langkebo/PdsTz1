@@ -3,6 +3,7 @@ import {
   Ban,
   BellRing,
   Bot,
+  BotMessageSquare,
   Box,
   Brain,
   Bug,
@@ -71,6 +72,7 @@ export const sidebarItems: NavGroup[] = [
     items: [
       { id: "dashboard", title: "仪表盘", url: "/dashboard", icon: LayoutDashboard },
       { id: "chat", title: "对话", url: "/chat", icon: MessageSquare },
+      { id: "dsh", title: "DSH 对话", url: "/dsh", icon: BotMessageSquare },
       { id: "tasks", title: "任务", url: "/function/tasks", icon: Target },
       { id: "schedules", title: "计划任务", url: "/function/schedules", icon: CalendarClock },
       { id: "findings", title: "发现", url: "/function/findings", icon: Bug },

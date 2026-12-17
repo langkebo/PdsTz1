@@ -34,6 +34,8 @@ import type {
   DailyTokenBucket,
   DeleteTaskOptions,
   DeleteTaskResult,
+  DSHPort,
+  DSHStatus,
   Edge,
   EgressBlacklistRule,
   EgressBlacklistState,
@@ -448,6 +450,12 @@ export const api = {
   health: () => get<{ ok: boolean }>("/health"),
   version: () => http<{ version: string }>("/version", { cache: "no-store" }),
   systemMetrics: () => get<SystemMetrics>("/system/metrics"),
+
+  // ---- DSH 内核（server/dsh.go） ----
+  dshStatus: () => get<DSHStatus>("/dsh/status"),
+  dshPort: () => get<DSHPort>("/dsh/port"),
+  dshStart: () => post<DSHStatus>("/dsh/start"),
+  dshStop: () => post<DSHStatus>("/dsh/stop"),
 
   // ---- 一键备份 / 恢复 ----
   backupStatus: () => get<BackupStatus>("/system/backup/status"),

@@ -2363,3 +2363,26 @@ export interface AnnualReport {
   traffic: AnnualTrafficStats;
   rhythm: AnnualRhythmStats;
 }
+
+// ── DSH 内核（后端 server/dsh.go 的 /api/dsh/* 契约） ──
+
+export interface DSHStatus {
+  configured: boolean;
+  home: string;
+  exe: string;
+  port: number;
+  running: boolean;
+  url: string;
+  token: string;
+  pid: number;
+  port_file: string;
+  error?: string;
+}
+
+export interface DSHPort {
+  url: string;
+  token: string;
+  port: number;
+  running: boolean;
+  file: string;
+}

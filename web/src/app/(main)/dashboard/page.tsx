@@ -8,6 +8,7 @@ import type { TFunction } from "i18next";
 import {
   ActivityIcon,
   ArrowUpRightIcon,
+  BotMessageSquareIcon,
   BugIcon,
   ClockIcon,
   CpuIcon,
@@ -39,6 +40,7 @@ import type {
   SandboxGlobalStatus,
   Settings,
   SkillItem,
+  DSHStatus,
   Stats,
   SystemMetrics,
   Task,
@@ -202,6 +204,7 @@ export default function DashboardPage() {
   const [systemMetrics, setSystemMetrics] = React.useState<SystemMetrics | null>(null);
   const [sandboxStatus, setSandboxStatus] = React.useState<SandboxGlobalStatus | null>(null);
   const [activeRetests, setActiveRetests] = React.useState<ActiveFindingRetest[]>([]);
+  const [dshStatus, setDshStatus] = React.useState<DSHStatus | null>(null);
 
   React.useEffect(() => {
     let alive = true;
@@ -215,6 +218,25 @@ export default function DashboardPage() {
     };
     void load();
     const timer = setInterval(load, 5000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, []);
+
+  // DSH 内核状态（15s 轮询；未配置/未启动也照常显示状态卡）
+  React.useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      try {
+        const next = await api.dshStatus();
+        if (alive) setDshStatus(next);
+      } catch {
+        /* transient errors: keep last known status */
+      }
+    };
+    void load();
+    const timer = setInterval(load, 15000);
     return () => {
       alive = false;
       clearInterval(timer);
@@ -743,6 +765,9 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* ── DSH 内核状态卡（结合点：DSH 内核桥 /api/dsh/status） ── */}
+      <DSHStatusCard status={dshStatus} />
 
       {/* ── Row 2: LLM Token 消耗 ── */}
       <Card className="p-4">
@@ -1403,5 +1428,75 @@ export default function DashboardPage() {
         </Card>
       </div>
     </div>
+  );
+}
+
+// ── DSH 内核状态卡 ────────────────────────────────────────────────────────────
+// 数据来源：GET /api/dsh/status（server/dsh.go）。四态：检测中 / 运行中 / 未启动 / 未配置。
+function DSHStatusCard({ status }: { status: DSHStatus | null }) {
+  const { t: translate } = useLiveTranslation();
+  const configured = Boolean(status?.configured);
+  const running = Boolean(status?.running);
+
+  let label = translate("dsh.checking");
+  let dot = "bg-muted-foreground/40";
+  let tone = "text-muted-foreground";
+  if (status) {
+    if (!configured) {
+      label = translate("dsh.notConfigured");
+      dot = "bg-amber-500";
+      tone = "text-amber-600 dark:text-amber-400";
+    } else if (running) {
+      label = translate("dsh.running");
+      dot = "bg-emerald-500";
+      tone = "text-emerald-600 dark:text-emerald-400";
+    } else {
+      label = translate("dsh.notStarted");
+      dot = "bg-slate-400";
+      tone = "text-slate-500 dark:text-slate-400";
+    }
+  }
+
+  return (
+    <Card className="p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+            <BotMessageSquareIcon className="size-4" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 text-xs font-semibold">
+              {translate("dsh.dashboardCard")}
+              <span className={cn("inline-flex items-center gap-1 text-[10px] font-medium", tone)}>
+                <span className={cn("size-1.5 rounded-full", dot)} />
+                {label}
+              </span>
+            </div>
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] text-muted-foreground">
+              {status?.port ? (
+                <span className="tabular-nums">
+                  {translate("dsh.port")} {status.port}
+                </span>
+              ) : null}
+              {running && status?.pid ? (
+                <span className="tabular-nums">
+                  {translate("dsh.pid")} {status.pid}
+                </span>
+              ) : null}
+              {configured && status?.home ? <span className="max-w-[260px] truncate font-mono">{status.home}</span> : null}
+              {status?.error ? <span className="text-amber-600 dark:text-amber-400">{status.error}</span> : null}
+            </div>
+          </div>
+        </div>
+        <Link
+          href="/dsh"
+          className="flex shrink-0 items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors hover:bg-accent hover:text-accent-foreground"
+        >
+          <BotMessageSquareIcon className="size-3" />
+          {translate("dsh.openChat")}
+          <ArrowUpRightIcon className="size-3" />
+        </Link>
+      </div>
+    </Card>
   );
 }

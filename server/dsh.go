@@ -68,6 +68,26 @@ func (b *dshBridge) portFilePath() string {
 	return filepath.Join(b.dataDir, "dsh-port.json")
 }
 
+// dshExePath 返回 DSH 可执行文件的实际路径（相对 home）。
+// 优先配置/默认（PdsTzTeam.exe）；若不存在则回退旧版运行目录的 DesRedTeam.exe，
+// 便于把新版后端指向旧版 DSH 包（反之亦然）。
+func dshExePath(home string) string {
+	if home == "" {
+		return ""
+	}
+	name := config.DSHExe()
+	p := filepath.Join(home, name)
+	if fileExists(p) {
+		return p
+	}
+	if strings.EqualFold(name, "PdsTzTeam.exe") {
+		if legacy := filepath.Join(home, "DesRedTeam.exe"); fileExists(legacy) {
+			return legacy
+		}
+	}
+	return p
+}
+
 // status 读取当前 DSH 状态（不主动拉起）。
 func (b *dshBridge) status() DSHStatus {
 	b.mu.Lock()
@@ -85,18 +105,21 @@ func (b *dshBridge) status() DSHStatus {
 	if home == "" {
 		return st
 	}
-	if exe := filepath.Join(home, config.DSHExe()); fileExists(exe) {
+	if exe := dshExePath(home); fileExists(exe) {
 		st.Exe = exe
 	}
-	st.Running = b.pid > 0 && processAlive(b.pid)
+	// 判活以「端口在听」为权威：Windows 上 os.FindProcess 对任意 pid 都成功，
+	// 不能用来判断 Electron 子进程是否真在跑（自拉起后秒退会误报运行中）。
+	st.Running = tcpPortOpen("127.0.0.1", st.Port)
+	if !st.Running {
+		st.URL, st.Token = "", ""
+		return st
+	}
 	if b.url != "" {
-		st.URL = b.url
-		st.Token = b.token
-	} else if st.Running {
+		st.URL, st.Token = b.url, b.token
+	} else if u, t := readPortFile(b.portFilePath()); u != "" {
 		// 已运行但还没记录 URL：从桥文件里读（可能由外部启动器写入）
-		if u, t := readPortFile(b.portFilePath()); u != "" {
-			st.URL, st.Token = u, t
-		}
+		st.URL, st.Token = u, t
 	}
 	return st
 }
@@ -118,7 +141,7 @@ func (b *dshBridge) start() DSHStatus {
 		b.mu.Unlock()
 		return st
 	}
-	exe := filepath.Join(home, config.DSHExe())
+	exe := dshExePath(home)
 	if !fileExists(exe) {
 		b.lastErr = "DSH 可执行文件不存在: " + exe
 		st := b.statusLocked()
@@ -160,24 +183,43 @@ func (b *dshBridge) start() DSHStatus {
 	log.Printf("[dsh] 已拉起 DSH 内核 pid=%d exe=%s", b.pid, exe)
 	b.mu.Unlock()
 
-	// 等端口就绪（最多 30s），写桥接文件
+	// 等端口就绪（最多 30s），写桥接文件；同时监听进程退出（秒退时立刻失败）。
 	go func() {
-		deadline := time.Now().Add(30 * time.Second)
-		for time.Now().Before(deadline) {
-			if tcpPortOpen("127.0.0.1", port) {
+		exitCh := make(chan error, 1)
+		go func() { exitCh <- cmd.Wait() }()
+		deadline := time.After(30 * time.Second)
+		ticker := time.NewTicker(500 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-exitCh:
 				b.mu.Lock()
-				b.ensurePortFileLocked(port)
+				b.pid = 0
+				b.cmd = nil
+				b.lastErr = "DSH 进程启动后立即退出（端口未就绪）"
 				b.mu.Unlock()
-				log.Printf("[dsh] DSH Web 就绪: http://127.0.0.1:%d", port)
+				log.Printf("[dsh] DSH 进程启动后立即退出")
+				return
+			case <-ticker.C:
+				if tcpPortOpen("127.0.0.1", port) {
+					b.mu.Lock()
+					b.ensurePortFileLocked(port)
+					if b.lastErr != "" {
+						b.lastErr = ""
+					}
+					b.mu.Unlock()
+					log.Printf("[dsh] DSH Web 就绪: http://127.0.0.1:%d", port)
+					return
+				}
+			case <-deadline:
+				b.mu.Lock()
+				if b.lastErr == "" {
+					b.lastErr = "DSH 启动后 30s 内端口未就绪"
+				}
+				b.mu.Unlock()
 				return
 			}
-			time.Sleep(500 * time.Millisecond)
 		}
-		b.mu.Lock()
-		if b.lastErr == "" {
-			b.lastErr = "DSH 启动后 30s 内端口未就绪"
-		}
-		b.mu.Unlock()
 	}()
 
 	return b.status()
@@ -210,15 +252,17 @@ func (b *dshBridge) statusLocked() DSHStatus {
 		PortFile:   b.portFilePath(),
 		Error:      b.lastErr,
 	}
-	st.Running = b.pid > 0 && processAlive(b.pid)
-	if st.Running || tcpPortOpen("127.0.0.1", st.Port) {
-		st.Running = true
+	// 判活以端口为准（见 status() 的说明）
+	st.Running = tcpPortOpen("127.0.0.1", st.Port)
+	if !st.Running {
+		st.URL, st.Token = "", ""
+		return st
 	}
 	if b.url != "" {
 		st.URL, st.Token = b.url, b.token
 	} else if u, t := readPortFile(b.portFilePath()); u != "" {
 		st.URL, st.Token = u, t
-	} else if st.Running {
+	} else {
 		u, t := b.ensurePortFileLocked(st.Port)
 		st.URL, st.Token = u, t
 	}
