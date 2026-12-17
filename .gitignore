@@ -27,7 +27,8 @@ web/public/demo-version.json
 *.swo
 
 # docs
-/docs/
+# /docs/  ← 放行：二开文档（开发方案/集成分析/API 契约）需要入库
+!/docs/
 
 # os
 .DS_Store
