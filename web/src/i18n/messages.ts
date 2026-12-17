@@ -643,6 +643,26 @@ export const messages = {
   "rbac.perm.logsRead": ["日志查看", "Logs read"],
   "rbac.perm.configWrite": ["系统配置", "Config write"],
   "rbac.perm.all": ["全部权限", "All permissions"],
+
+  // ── 供应链（供应商/供应链资产，截图 b11414c3）──
+  "nav.supply": ["供应链", "Supply chain"],
+  "supply.title": ["供应链（供应商/供应链资产）", "Supply chain (suppliers / assets)"],
+  "supply.subtitle": [
+    "基于项目事实图与资产：供应链公司、数字化资产集群与收集结论",
+    "Supply-chain companies, digital asset clusters and collection notes from the project fact graph and assets",
+  ],
+  "supply.chooseProject": ["选择项目", "Choose project"],
+  "supply.refresh": ["刷新", "Refresh"],
+  "supply.exportExcel": ["导出 Excel", "Export Excel"],
+  "supply.sectionCompanies": ["供应链公司（名称含 供应链/供应/物流）", "Supply-chain companies (name contains supply/logistics)"],
+  "supply.sectionAssets": ["供应链数字化资产（按主域名集群）", "Supply-chain digital assets (grouped by root domain)"],
+  "supply.sectionFacts": ["供应链事实（收集结论）", "Supply-chain facts (collection findings)"],
+  "supply.assetTotal": ["共 {{count}} 个资产", "{{count}} assets"],
+  "supply.emptyCompanies": ["暂未发现名称含 供应链/供应/物流 的公司事实", "No company facts matching supply/logistics yet"],
+  "supply.emptyAssets": ["该项目下还没有可集群的资产", "No assets to cluster under this project"],
+  "supply.emptyFacts": ["暂无供应链相关事实", "No supply-chain facts yet"],
+  "supply.moreItems": ["还有 {{count}} 条…", "{{count}} more…"],
+  "supply.loadFailed": ["加载失败：{{message}}", "Could not load: {{message}}"],
 } satisfies Record<string, readonly [string, string]>;
 
 const statuses: Record<string, readonly (readonly [string, string, string])[]> = {

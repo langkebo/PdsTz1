@@ -30,6 +30,7 @@ import {
   Sparkles,
   Target,
   Terminal,
+  Workflow,
   Wrench,
 } from "lucide-react";
 
@@ -91,6 +92,7 @@ export const sidebarItems: NavGroup[] = [
       { id: "assets", title: "资产", url: "/function/assets", icon: Network },
       { id: "recon", title: "信息收集", url: "/function/recon", icon: Search },
       { id: "equity", title: "股权穿透", url: "/function/equity", icon: GitBranch },
+      { id: "supply", title: "供应链", url: "/function/supply-chain", icon: Workflow },
       { id: "deshell", title: "DesShell", url: "/function/deshell", icon: RadioTower },
       { id: "sync", title: "资产同步", url: "/function/sync", icon: FolderSync },
       { id: "workspace", title: "工作空间", url: "/function/workspace", icon: FolderOpen },
