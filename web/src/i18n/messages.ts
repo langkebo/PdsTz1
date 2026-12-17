@@ -451,6 +451,16 @@ export const messages = {
   "insights.days": ["{{n}} 天", "{{n}}d"],
   "insights.backToFindings": ["返回漏洞列表", "Back to findings"],
   "insights.loadFailed": ["加载失败：{{message}}", "Could not load: {{message}}"],
+
+  // ── 团队 Bot（原项目 DS-Bot 5 人格，截图 236d36bd）──
+  "teamBots.title": ["团队 Bot", "Team bots"],
+  "teamBots.hint": ["点击选择当前对话角色", "Pick the agent for this chat"],
+  "teamBots.selected": ["当前", "Active"],
+  "teamBots.roleDes": ["总指挥", "Chief of Staff"],
+  "teamBots.roleRecon": ["侦察", "Recon"],
+  "teamBots.roleWeb": ["打点", "Web entry"],
+  "teamBots.roleIntel": ["内网", "Internal"],
+  "teamBots.roleRecord": ["记录", "Record"],
 } satisfies Record<string, readonly [string, string]>;
 
 const statuses: Record<string, readonly (readonly [string, string, string])[]> = {

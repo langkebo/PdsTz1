@@ -17,6 +17,7 @@ import {
   PlusIcon,
   Square,
   Trash2Icon,
+  UsersIcon,
   XIcon,
   ZapIcon,
 } from "lucide-react";
@@ -94,6 +95,15 @@ function fmtDuration(ms: number): string {
 // thread stays snappy (only ~a page of rows is in the DOM until you scroll up).
 const HISTORY_PAGE = 200;
 const CONVERSATION_LIST_PAGE = 50;
+
+// 团队 Bot 角色徽标（key → i18n 角色 key）；用于卡片副标题。
+const TEAM_BOT_ROLE_KEYS: Record<string, string> = {
+  team_des: "teamBots.roleDes",
+  team_recon: "teamBots.roleRecon",
+  team_web: "teamBots.roleWeb",
+  team_intel: "teamBots.roleIntel",
+  team_record: "teamBots.roleRecord",
+};
 
 // Which agent groups the user has collapsed in the left rail. Persisted so the
 // rail looks the same after a reload; unknown keys are harmless (a deleted agent
@@ -416,6 +426,8 @@ function DraftChat({
   }, [agentKey, agents]);
 
   const agent = agents.find((a) => a.key === agentKey);
+  // 团队 Bot 卡片：预置的 5 个团队人格（team_* key），对照原项目截图 236d36bd。
+  const teamAgents = agents.filter((a) => a.key.startsWith("team_"));
 
   async function send() {
     const msg = input.trim();
@@ -477,7 +489,47 @@ function DraftChat({
   return (
     <>
       {/* empty / landing state fills the panel */}
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-4 text-center">
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-auto px-4 py-4 text-center">
+        {/* 团队 Bot 卡片区（对照原项目截图 236d36bd）：5 个预置人格，点击切换当前对话 Agent */}
+        {teamAgents.length > 0 ? (
+          <div className="w-full max-w-2xl">
+            <div className="text-muted-foreground mb-2 flex items-center justify-center gap-2 text-xs font-medium">
+              <UsersIcon className="size-3.5" />
+              {translate("teamBots.title")}
+              <span className="text-muted-foreground/70 font-normal">{translate("teamBots.hint")}</span>
+            </div>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-5">
+              {teamAgents.map((a) => {
+                const active = agentKey === a.key;
+                const roleKey = TEAM_BOT_ROLE_KEYS[a.key];
+                const role = roleKey ? translate(roleKey) : "";
+                return (
+                  <button
+                    key={a.key}
+                    type="button"
+                    onClick={() => setAgentKey(a.key)}
+                    title={a.description || a.name}
+                    className={cn(
+                      "group flex flex-col items-center gap-1.5 rounded-lg border p-2.5 text-center transition-colors",
+                      active ? "border-primary bg-primary/5" : "hover:border-primary/40 hover:bg-muted/40",
+                    )}
+                  >
+                    <span className="bg-primary/10 text-primary flex size-9 items-center justify-center rounded-full text-sm font-semibold">
+                      <Bot className="size-4" />
+                    </span>
+                    <span className="truncate text-xs font-medium">{agentDisplayName(a, translate)}</span>
+                    {role ? (
+                      <span className="text-muted-foreground truncate text-[10px]">{role}</span>
+                    ) : null}
+                    {active ? (
+                      <span className="text-primary text-[9px] font-medium">{translate("teamBots.selected")}</span>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
         <div className="bg-primary/10 flex size-12 items-center justify-center rounded-full">
           <Bot className="text-primary size-6" />
         </div>
