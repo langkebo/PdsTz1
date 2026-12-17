@@ -43,6 +43,11 @@ type dshProject struct {
 	Description string `json:"description"`
 	ScopeJSON   string `json:"scope_json,omitempty"`
 	CreatedAt   string `json:"created_at"`
+	UpdatedAt   string `json:"updated_at,omitempty"`
+	// 以下为只读统计（项目管理页用）：事实数 / 漏洞数 / 事实边数。
+	FactCount int `json:"fact_count"`
+	VulnCount int `json:"vuln_count"`
+	EdgeCount int `json:"edge_count"`
 }
 
 func (s *Server) dshListProjects(w http.ResponseWriter, r *http.Request) {
@@ -56,7 +61,12 @@ func (s *Server) dshListProjects(w http.ResponseWriter, r *http.Request) {
 			limit = n
 		}
 	}
-	rows, err := pg.Query(`SELECT id,name,description,scope_json,created_at FROM dsh_projects ORDER BY id DESC LIMIT $1`, limit)
+	rows, err := pg.Query(`
+SELECT p.id, p.name, p.description, p.scope_json, p.created_at, p.updated_at,
+       (SELECT count(*) FROM dsh_project_facts f WHERE f.project_id = p.id) AS fact_count,
+       (SELECT count(*) FROM dsh_project_fact_edges e WHERE e.project_id = p.id) AS edge_count,
+       (SELECT count(*) FROM findings x WHERE x.project_id = p.id) AS vuln_count
+FROM dsh_projects p ORDER BY p.id DESC LIMIT $1`, limit)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
@@ -66,13 +76,15 @@ func (s *Server) dshListProjects(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var p dshProject
 		var pid int64
-		var created time.Time
-		if err := rows.Scan(&pid, &p.Name, &p.Description, &p.ScopeJSON, &created); err != nil {
+		var created, updated time.Time
+		if err := rows.Scan(&pid, &p.Name, &p.Description, &p.ScopeJSON, &created, &updated,
+			&p.FactCount, &p.EdgeCount, &p.VulnCount); err != nil {
 			writeErr(w, 500, err.Error())
 			return
 		}
 		p.ID = strconv.FormatInt(pid, 10)
 		p.CreatedAt = created.Format(time.RFC3339)
+		p.UpdatedAt = updated.Format(time.RFC3339)
 		items = append(items, p)
 	}
 	// DRT 的 GET /api/projects 返回 {"projects":[...]}；pentrack 同时兼容 projects/items。
@@ -109,6 +121,66 @@ RETURNING id`, req.Name, req.Description, req.ScopeJSON).Scan(&id)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"id": strconv.FormatInt(id, 10), "name": req.Name})
+}
+
+// dshUpdateProject PUT /api/projects/{id} —— 编辑项目名/描述/范围（项目管理页用）。
+func (s *Server) dshUpdateProject(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	id, ok := pathInt(r, "id")
+	if !ok || id <= 0 {
+		writeErr(w, 400, "invalid project id")
+		return
+	}
+	var req struct {
+		Name        *string `json:"name"`
+		Description *string `json:"description"`
+		ScopeJSON   *string `json:"scope_json"`
+	}
+	if err := decode(r, &req); err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	tag, err := pg.Exec(`
+UPDATE dsh_projects SET
+  name        = COALESCE($2, name),
+  description = COALESCE($3, description),
+  scope_json  = COALESCE($4, scope_json)
+WHERE id = $1`, id, req.Name, req.Description, req.ScopeJSON)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if n, _ := tag.RowsAffected(); n == 0 {
+		writeErr(w, 404, "project not found")
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true, "id": strconv.FormatInt(id, 10)})
+}
+
+// dshDeleteProject DELETE /api/projects/{id} —— 删除项目（级联删 facts/edges；findings.project_id 置空）。
+func (s *Server) dshDeleteProject(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	id, ok := pathInt(r, "id")
+	if !ok || id <= 0 {
+		writeErr(w, 400, "invalid project id")
+		return
+	}
+	tag, err := pg.Exec(`DELETE FROM dsh_projects WHERE id = $1`, id)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if n, _ := tag.RowsAffected(); n == 0 {
+		writeErr(w, 404, "project not found")
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true, "id": strconv.FormatInt(id, 10)})
 }
 
 // ---------- 事实 ----------
@@ -381,6 +453,12 @@ func (s *Server) dshRecordVulnerability(w http.ResponseWriter, r *http.Request) 
 	}
 	if report != "" {
 		_, _ = pg.SetFindingReport(id, report)
+	}
+	// 关联项目（项目级统计/筛选用）：project_id 可能为空或 "0"（不属于任何项目）。
+	if pidStr := strings.TrimSpace(string(req.ProjectID)); pidStr != "" && pidStr != "0" {
+		if pid, err := strconv.ParseInt(pidStr, 10, 64); err == nil && pid > 0 {
+			_ = pg.SetFindingProject(id, pid)
+		}
 	}
 	// DRT 响应：{"id":"...","title":...}。
 	writeJSON(w, 200, map[string]any{"id": strconv.FormatInt(id, 10), "title": req.Title})

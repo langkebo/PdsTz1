@@ -1782,3 +1782,8 @@ CREATE INDEX IF NOT EXISTS idx_dsh_fact_edges_project ON dsh_project_fact_edges(
 
 -- pentrack 双写漏洞落到 PdsTz 的 findings（复用既有表，不新建）：用 worker 列
 -- 标记来源（dsh-sync），便于区分人工/agent 上报与双写同步的漏洞。
+
+-- findings 关联项目（dsh_projects.id）：pentrack 双写的漏洞带 project_id，
+-- PdsTz 按项目统计/筛选漏洞时用。ALTER 幂等（旧库也补上）。
+ALTER TABLE findings ADD COLUMN IF NOT EXISTS project_id BIGINT REFERENCES dsh_projects(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_findings_project ON findings(project_id);

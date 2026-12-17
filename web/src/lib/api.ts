@@ -35,6 +35,7 @@ import type {
   DeleteTaskOptions,
   DeleteTaskResult,
   DSHPort,
+  DSHProject,
   DSHStatus,
   Edge,
   EgressBlacklistRule,
@@ -456,6 +457,15 @@ export const api = {
   dshPort: () => get<DSHPort>("/dsh/port"),
   dshStart: () => post<DSHStatus>("/dsh/start"),
   dshStop: () => post<DSHStatus>("/dsh/stop"),
+
+  // ---- DSH 项目（DRT 兼容层 /api/projects；项目管理页用） ----
+  projects: () =>
+    get<{ projects: DSHProject[]; items: DSHProject[]; total: number }>("/projects").then((r) => arr(r.projects ?? r.items)),
+  createProject: (body: { name: string; description?: string; scope_json?: string }) =>
+    post<{ id: string; name: string }>("/projects", body),
+  updateProject: (id: string, body: { name?: string; description?: string; scope_json?: string }) =>
+    put<{ ok: boolean; id: string }>(`/projects/${encodeURIComponent(id)}`, body),
+  deleteProject: (id: string) => del<{ ok: boolean; id: string }>(`/projects/${encodeURIComponent(id)}`),
 
   // ---- 一键备份 / 恢复 ----
   backupStatus: () => get<BackupStatus>("/system/backup/status"),

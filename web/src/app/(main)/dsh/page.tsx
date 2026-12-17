@@ -40,6 +40,7 @@ export default function DSHPage() {
   const [starting, setStarting] = React.useState(false);
   const [error, setError] = React.useState("");
   const [errorKind, setErrorKind] = React.useState<"status" | "start">("status");
+  const [frameLoaded, setFrameLoaded] = React.useState(false);
   const [theme, setTheme] = React.useState<"light" | "dark">("light");
   const themeRef = React.useRef<"light" | "dark">("light");
   const iframeRef = React.useRef<HTMLIFrameElement | null>(null);
@@ -92,6 +93,11 @@ export default function DSHPage() {
     }, POLL_MS);
     return () => clearInterval(timer);
   }, [refresh]);
+
+  // iframe 地址变化时回到加载态（dsh-loader.gif 遮罩，直到 onLoad）
+  React.useEffect(() => {
+    setFrameLoaded(false);
+  }, [frameUrl]);
 
   async function handleStart() {
     setStarting(true);
@@ -214,14 +220,26 @@ export default function DSHPage() {
 
       {/* Body */}
       {running ? (
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border bg-background">
+        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border bg-background">
           <iframe
             ref={iframeRef}
             title={ui("dsh.frameTitle")}
             src={buildFrameSrc(frameUrl, theme)}
             className="min-h-[60vh] w-full flex-1 border-0"
             allow="clipboard-read; clipboard-write"
+            onLoad={() => setFrameLoaded(true)}
           />
+          {!frameLoaded ? (
+            <div className="bg-background/90 pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={theme === "dark" ? "/dsh-loader-dark.gif" : "/dsh-loader.gif"}
+                alt=""
+                className="size-24"
+              />
+              <span className="text-muted-foreground text-xs">{ui("dsh.loadingFrame")}</span>
+            </div>
+          ) : null}
           <p className="text-muted-foreground border-t px-3 py-1.5 text-[11px]">{ui("dsh.iframeHint")}</p>
         </div>
       ) : (

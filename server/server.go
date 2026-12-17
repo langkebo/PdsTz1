@@ -860,6 +860,8 @@ func (s *Server) Handler() http.Handler {
 	// 的 desredteam_sync.py 提供同名兼容 API（详见 server/dsh_compat.go）。
 	mux.HandleFunc("GET /api/projects", s.dshListProjects)
 	mux.HandleFunc("POST /api/projects", s.dshCreateProject)
+	mux.HandleFunc("PUT /api/projects/{id}", s.dshUpdateProject)
+	mux.HandleFunc("DELETE /api/projects/{id}", s.dshDeleteProject)
 	mux.HandleFunc("GET /api/projects/{id}/facts", s.dshListFacts)
 	mux.HandleFunc("POST /api/projects/{id}/facts", s.dshUpsertFact)
 	mux.HandleFunc("PUT /api/projects/{id}/facts/{fid}", s.dshUpdateFact)

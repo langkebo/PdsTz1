@@ -1075,3 +1075,36 @@ func (d *DB) FindingMetaByNodeID(taskID int64) (map[int64]FindingMeta, error) {
 	}
 	return out, rows.Err()
 }
+
+// SetFindingProject links a standalone finding to a DSH project (dsh_projects.id).
+// Used by the DRT compatibility layer: pentrack's dual-write posts project_id with
+// each vulnerability so the 项目管理 page can count/filter findings per project.
+// projectID <= 0 clears the link.
+func (d *DB) SetFindingProject(findingID, projectID int64) error {
+	var pid *int64
+	if projectID > 0 {
+		pid = &projectID
+	}
+	_, err := d.Exec(`UPDATE findings SET project_id=$2 WHERE id=$1`, findingID, pid)
+	return err
+}
+
+// CountFindingsByProject returns finding counts per project id (all severities).
+// Projects with zero findings are absent from the map.
+func (d *DB) CountFindingsByProject() (map[int64]int, error) {
+	rows, err := d.Query(`SELECT project_id, count(*) FROM findings WHERE project_id IS NOT NULL GROUP BY project_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]int{}
+	for rows.Next() {
+		var pid int64
+		var n int
+		if err := rows.Scan(&pid, &n); err != nil {
+			return nil, err
+		}
+		out[pid] = n
+	}
+	return out, rows.Err()
+}

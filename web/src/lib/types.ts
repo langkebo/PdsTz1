@@ -2387,3 +2387,16 @@ export interface DSHPort {
   running: boolean;
   file: string;
 }
+
+// ── DSH 项目（DRT 兼容层 /api/projects，项目管理页用） ──
+export interface DSHProject {
+  id: string;
+  name: string;
+  description: string;
+  scope_json?: string;
+  created_at: string;
+  updated_at?: string;
+  fact_count: number;
+  vuln_count: number;
+  edge_count: number;
+}
