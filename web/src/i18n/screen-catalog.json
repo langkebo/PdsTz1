@@ -1714,8 +1714,8 @@
     "Global asset blocklist: matching domains, IPs, URLs and subnets are blocked from all operations"
   ],
   "screen.05a1bb05454aa1": [
-    "支持全等与模糊匹配的域名 / IP / URL，以及 CIDR 网段；默认内置模糊拦截政府（.gov / .gov.cn）与教育（.edu / .edu.cn）网站",
-    "Supports exact and partial domain/IP/URL matching and CIDR subnets. Built-in defaults block government (.gov / .gov.cn) and education (.edu / .edu.cn) websites"
+    "支持全等与模糊匹配的域名 / IP / URL，以及 CIDR 网段；内置默认规则来自 configs/assets.json（含生产服务器 IP 红线，首次启动导入）",
+    "Supports exact and partial domain/IP/URL matching and CIDR subnets. Built-in defaults come from configs/assets.json (production-server IP red line, seeded on first startup)"
   ],
   "screen.65123193120739": ["暂无资产拦截规则", "No asset interception rules"],
   "screen.f56dd05e1d5122": ["匹配内容", "Match value"],

@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### 资产拦截
+
+- **内置默认规则改为 `configs/assets.json`（含生产服务器 IP 红线）**：新增 `configs/assets.json` 与 `configs/assets.go`（`go:embed` 解析，原项目 `kind=ip` 正则抽为 `exact_ip`）；`db.seedDefaultAssetInterceptRules` v2 首次启动导入并同步写入数据库。
+- **删除旧版 `.gov` / `.gov.cn` / `.edu` / `.edu.cn` 内置资产拦截规则**：升级时按 `builtin=true AND kind='fuzzy_domain'` 精确删除上述四条旧内置规则（用户自建的同类规则不受影响），并更新资产拦截页说明文案。
+
 ## [0.3.41] - 2026-12-16
 
 ### 安全修复（沙箱逃逸，强烈建议升级）

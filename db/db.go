@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	_ "github.com/jackc/pgx/v5/stdlib" // pgx database/sql driver ("pgx")
 	"github.com/langkebo/PdsTz1/config"
+	"github.com/langkebo/PdsTz1/configs"
 )
 
 //go:embed schema.sql
@@ -309,33 +310,41 @@ ON CONFLICT (name) DO NOTHING`,
 	return nil
 }
 
-// seedDefaultAssetInterceptRules inserts the built-in asset blocklist (fuzzy
-// domain matches for government / education sites) once on first startup. Gated
-// by a settings flag so a user's later disable/delete is never resurrected on
-// restart — same policy as the intercept-rule seed.
+// oldBuiltinAssetPatterns 是已下线的旧版内置资产拦截规则（.gov/.edu 类模糊域名）。
+// v2 种子会先按 pattern+builtin 精确删掉它们，再写入 configs/assets.json 的新规则。
+var oldBuiltinAssetPatterns = []string{".gov", ".gov.cn", ".edu", ".edu.cn"}
+
+// seedDefaultAssetInterceptRules replaces the retired .gov/.edu fuzzy-domain
+// blocklist with the rules shipped in configs/assets.json (currently the
+// production-server IP red line) once (v2). Gated by a settings flag so a user's
+// later disable/delete is never resurrected on restart — same policy as the
+// intercept-rule seed.
 func (d *DB) seedDefaultAssetInterceptRules() error {
-	if v, _, _ := d.GetSetting("asset_intercept_default_rules_v1"); v == "done" {
+	if v, _, _ := d.GetSetting("asset_intercept_default_rules_v2"); v == "done" {
 		return nil
 	}
-	rules := []struct {
-		kind    string
-		pattern string
-		note    string
-	}{
-		{"fuzzy_domain", ".gov", "[内置] 政府网站 (.gov)"},
-		{"fuzzy_domain", ".gov.cn", "[内置] 政府网站 (.gov.cn)"},
-		{"fuzzy_domain", ".edu", "[内置] 教育网站 (.edu)"},
-		{"fuzzy_domain", ".edu.cn", "[内置] 教育网站 (.edu.cn)"},
+	// 删除旧版内置 .gov/.edu 规则（仅 builtin 且 pattern 精确匹配，用户自建的同类规则不动）。
+	for _, p := range oldBuiltinAssetPatterns {
+		if _, err := d.Exec(`
+DELETE FROM asset_intercept_rules WHERE builtin = true AND kind = 'fuzzy_domain' AND lower(pattern) = lower($1)`, p); err != nil {
+			return fmt.Errorf("remove old asset rule %q: %w", p, err)
+		}
+	}
+	rules, err := configs.DefaultAssetRules()
+	if err != nil {
+		return err
 	}
 	for _, r := range rules {
 		if _, err := d.Exec(`
 INSERT INTO asset_intercept_rules(enabled, kind, pattern, note, builtin)
-VALUES (true, $1, $2, $3, true)
-ON CONFLICT DO NOTHING`, r.kind, r.pattern, r.note); err != nil {
-			return fmt.Errorf("asset rule %q: %w", r.pattern, err)
+SELECT $1, $2, $3, $4, true
+WHERE NOT EXISTS (
+  SELECT 1 FROM asset_intercept_rules WHERE lower(kind) = lower($2) AND lower(pattern) = lower($3)
+)`, r.Enabled, r.Kind, r.Pattern, r.Note); err != nil {
+			return fmt.Errorf("asset rule %q: %w", r.Pattern, err)
 		}
 	}
-	return d.SetSetting("asset_intercept_default_rules_v1", "done")
+	return d.SetSetting("asset_intercept_default_rules_v2", "done")
 }
 
 // builtinSkillVisibility maps a shipped skill's directory name → the built-in
