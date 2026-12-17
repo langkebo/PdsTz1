@@ -106,22 +106,21 @@ func EnsureTempEnv(workDir string, extra []string) []string {
 // servers, custom command tools) ever needs. Leaking them hands an agent the
 // database, the Docker API proxy or the gateway API.
 var controlPlaneSecretEnv = map[string]bool{
-	"PdsTz_PG_DSN":             true,
-	"PdsTz_DOCKER_PROXY_TOKEN": true,
-	"PdsTz_GATEWAY_TOKEN":      true,
-	"POSTGRES_PASSWORD":        true,
-	"PdsTz_PG_APP_PASSWORD":    true,
+	"pdstz_pg_dsn":             true,
+	"pdstz_docker_proxy_token": true,
+	"pdstz_gateway_token":      true,
+	"postgres_password":        true,
+	"pdstz_pg_app_password":    true,
 }
 
 // ScrubSecrets returns env without control-plane infrastructure credentials.
+// Windows 环境变量名大小写不敏感（PATH vs Path），统一转小写再比对，
+// 否则在 Windows 上 PdsTz_PG_DSN 等键会因大小写不匹配而漏脱敏。
 func ScrubSecrets(env []string) []string {
 	out := make([]string, 0, len(env))
 	for _, kv := range env {
 		k, _, _ := strings.Cut(kv, "=")
-		if runtime.GOOS == "windows" {
-			k = strings.ToUpper(k)
-		}
-		if controlPlaneSecretEnv[k] {
+		if controlPlaneSecretEnv[strings.ToLower(k)] {
 			continue
 		}
 		out = append(out, kv)

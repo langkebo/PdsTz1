@@ -4,6 +4,9 @@
 *.db-wal
 *.db-shm
 config.json
+.drt_config.json
+mcp-servers/pentrack/.drt_config.json
+mcp-servers/pentrack/.drt_project_map.json
 scheduler_state.json
 __pycache__/
 *.pyc

@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -154,6 +155,13 @@ func run() int {
 		}
 	}()
 
+	// DSH 双写兼容监听（:8080）：DSH 内核 asar 里把 MCP 的 DSH_DRT_URL 写死成
+	// http://127.0.0.1:8080（见 lib/main.js 的 hostEnvironment），DSH 会话里拉起的
+	// pentrack / platform-vuln 双写都会打 8080。为了不改 asar（会破坏其完整性校验），
+	// 这里在 8080 空闲时额外监听一个同 handler 的兼容端口；被占用则跳过并记日志。
+	// 可用 PdsTz_COMPAT_8080=0 关闭。
+	compatSrv := startDSHCompatListener(srv.Handler())
+
 	// Two ways out: a signal (normal stop → exit 0, the start script stops looping)
 	// or a staged update / rollback (→ exit 75, the script relaunches us and the
 	// bootstrap above installs the new build).
@@ -169,7 +177,31 @@ func run() int {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = httpSrv.Shutdown(shutdownCtx)
+	if compatSrv != nil {
+		_ = compatSrv.Shutdown(shutdownCtx)
+	}
 	return code
+}
+
+// startDSHCompatListener 在 127.0.0.1:8080 启动一个与主服务同 handler 的兼容监听，
+// 供 DSH 内核写死 DSH_DRT_URL=:8080 的 MCP 双写回连。端口被占用或显式关闭时返回 nil。
+func startDSHCompatListener(h http.Handler) *http.Server {
+	if v := strings.TrimSpace(os.Getenv("PdsTz_COMPAT_8080")); v == "0" || strings.EqualFold(v, "false") {
+		return nil
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:8080")
+	if err != nil {
+		log.Printf("[compat] 127.0.0.1:8080 已被占用，跳过 DSH 双写兼容监听（%v）", err)
+		return nil
+	}
+	srv := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second}
+	go func() {
+		log.Printf("[compat] DSH 双写兼容监听已启动: http://127.0.0.1:8080（同主服务 handler）")
+		if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
+			log.Printf("[compat] 兼容监听退出: %v", err)
+		}
+	}()
+	return srv
 }
 
 // shutdownContext deliberately does not derive from signalCtx. If it did, the

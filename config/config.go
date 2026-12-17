@@ -170,6 +170,17 @@ func DSHPort() int {
 	return 43110
 }
 
+// SelfPort 返回 PdsTz 后端自己的监听端口（环境变量 PdsTz_PORT，默认 8787）。
+// 供双写目标（pentrack/platform-vuln）与 DSH 子进程回连地址使用。
+func SelfPort() int {
+	if v := strings.TrimSpace(os.Getenv("PdsTz_PORT")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			return n
+		}
+	}
+	return 8787
+}
+
 // DSHExe 返回 DSH 可执行文件名（相对 DSHHome，默认 PdsTzTeam.exe；旧版 DesRedTeam.exe 兼容）。
 func DSHExe() string {
 	if v := strings.TrimSpace(os.Getenv("PdsTz_DSH_EXE")); v != "" {

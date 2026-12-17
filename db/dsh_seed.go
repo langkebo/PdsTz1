@@ -34,6 +34,8 @@ type dshMcpSeed struct {
 var dshMcpSeeds = []dshMcpSeed{
 	{Name: "workflow-pipeline", Dir: "mcp-servers/workflow-pipeline", Script: "mcp_server.py"},
 	{Name: "pentrack", Dir: "mcp-servers/pentrack", Script: "mcp_server.py"},
+	// platform-vuln：平台漏洞库写入/查询（HTTP 调 /api/vulnerabilities 等，见 platform_vuln_mcp.py）。
+	{Name: "platform-vuln", Dir: "mcp-servers/pentrack", Script: "platform_vuln_mcp.py"},
 	{Name: "vshell_mcp", Dir: "mcp-servers/vshell_mcp", Script: "server.py"},
 }
 
@@ -52,6 +54,15 @@ func dshSeedEnv(name string) map[string]string {
 			// 双写钩子默认用 admin 登录 DRT；PdsTz 的登录用户名固定是 PdsTz。
 			"DESREDTEAM_USER":   "PdsTz",
 			"PENTRACK_DRT_USER": "PdsTz",
+		}
+	case "platform-vuln":
+		// 平台漏洞库写入/查询（HTTP 版 platform_vuln_mcp.py）：与 pentrack 同一套双写配置。
+		return map[string]string{
+			"PdsTz_DRT_URL":       "http://127.0.0.1:" + selfPort(),
+			"DESREDTEAM_BASE_URL": "http://127.0.0.1:" + selfPort(),
+			"PdsTz_DRT_USER":      "PdsTz",
+			"DESREDTEAM_USER":     "PdsTz",
+			"DESREDTEAM_SYNC":     "1",
 		}
 	case "vshell_mcp":
 		// DesShell C2 默认端口（server_winsvc.exe）。token 必须与面板启动参数 -t 一致

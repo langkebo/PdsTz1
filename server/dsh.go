@@ -6,6 +6,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -92,6 +93,11 @@ func dshExePath(home string) string {
 func (b *dshBridge) status() DSHStatus {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	return b.statusLocked()
+}
+
+// statusLocked 返回当前状态（调用方需持锁）。
+func (b *dshBridge) statusLocked() DSHStatus {
 	home := config.DSHHome()
 	st := DSHStatus{
 		Configured: home != "",
@@ -108,6 +114,14 @@ func (b *dshBridge) status() DSHStatus {
 	if exe := dshExePath(home); fileExists(exe) {
 		st.Exe = exe
 	}
+	// 端口/地址：DSH 自己发布的桥文件最权威（DSH 的 Electron 主进程 publishHarnessPort
+	// 会写 <DSH_HOME>/resources/drt-runtime/web/static/dsh-port.json 与
+	// <userData>/drt-runtime/web/static/dsh-port.json，url 带真实 launch token；
+	// 端口是随机高位端口，不能写死 43110）。
+	if u, t, p, ok := discoverPortFile(); ok {
+		st.Port = p
+		st.URL, st.Token = u, t
+	}
 	// 判活以「端口在听」为权威：Windows 上 os.FindProcess 对任意 pid 都成功，
 	// 不能用来判断 Electron 子进程是否真在跑（自拉起后秒退会误报运行中）。
 	st.Running = tcpPortOpen("127.0.0.1", st.Port)
@@ -115,13 +129,108 @@ func (b *dshBridge) status() DSHStatus {
 		st.URL, st.Token = "", ""
 		return st
 	}
+	if st.URL != "" {
+		// 把 DSH 发布的地址镜像到 dataDir 桥文件（/static/dsh-port.json 与 /api/dsh/port 同源）。
+		b.url, b.token = st.URL, st.Token
+		b.writePortFile(st.URL, st.Port)
+		return st
+	}
 	if b.url != "" {
 		st.URL, st.Token = b.url, b.token
-	} else if u, t := readPortFile(b.portFilePath()); u != "" {
-		// 已运行但还没记录 URL：从桥文件里读（可能由外部启动器写入）
-		st.URL, st.Token = u, t
+		return st
 	}
+	if u, t := readPortFile(b.portFilePath()); u != "" {
+		st.URL, st.Token = u, t
+		return st
+	}
+	st.URL, st.Token = b.ensurePortFileLocked(st.Port)
 	return st
+}
+
+// dshPortFileCandidates 返回 DSH 内核自己发布的 dsh-port.json 候选路径。
+func dshPortFileCandidates() []string {
+	var out []string
+	if p := strings.TrimSpace(os.Getenv("PdsTz_DSH_PORTFILE")); p != "" {
+		out = append(out, p)
+	}
+	if home := config.DSHHome(); home != "" {
+		out = append(out, filepath.Join(home, "resources", "drt-runtime", "web", "static", "dsh-port.json"))
+	}
+	if appdata := os.Getenv("APPDATA"); appdata != "" {
+		for _, name := range []string{
+			filepath.Join("@deepseek-ai", "dsh-desktop"),
+			"dsh-desktop", "pdstz-desktop", "PdsTzTeam", "DesRedTeam",
+		} {
+			out = append(out, filepath.Join(appdata, name, "drt-runtime", "web", "static", "dsh-port.json"))
+		}
+	}
+	return out
+}
+
+// readDSHPortFile 解析一份桥文件，返回 url / token / port。
+func readDSHPortFile(p string) (u, token string, port int, ok bool) {
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return "", "", 0, false
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		return "", "", 0, false
+	}
+	u, _ = m["url"].(string)
+	u = strings.TrimSpace(u)
+	if u == "" {
+		return "", "", 0, false
+	}
+	if pv, okp := m["port"]; okp {
+		switch v := pv.(type) {
+		case string:
+			port, _ = strconv.Atoi(strings.TrimSpace(v))
+		case float64:
+			port = int(v)
+		}
+	}
+	if parsed, err := url.Parse(u); err == nil {
+		if pp := parsed.Port(); pp != "" {
+			if n, e := strconv.Atoi(pp); e == nil && n > 0 {
+				port = n
+			}
+		}
+		if token == "" {
+			token = parsed.Query().Get("token")
+		}
+	}
+	if i := strings.Index(u, "token="); i >= 0 {
+		t := u[i+len("token="):]
+		if j := strings.IndexAny(t, "&#"); j >= 0 {
+			t = t[:j]
+		}
+		token = t
+	}
+	if port <= 0 {
+		return "", "", 0, false
+	}
+	return u, token, port, true
+}
+
+// discoverPortFile 在所有候选里找最新的有效桥文件（DSH 自己发布的那份优先）。
+func discoverPortFile() (u, token string, port int, ok bool) {
+	var bestMod time.Time
+	for _, p := range dshPortFileCandidates() {
+		fi, err := os.Stat(p)
+		if err != nil || fi.IsDir() {
+			continue
+		}
+		uu, tt, pp, good := readDSHPortFile(p)
+		if !good {
+			continue
+		}
+		if !ok || fi.ModTime().After(bestMod) {
+			u, token, port, ok = uu, tt, pp, true
+			bestMod = fi.ModTime()
+		}
+	}
+	return
 }
 
 // start 拉起 DSH 内核进程（若已在跑则直接返回状态）。
@@ -149,6 +258,14 @@ func (b *dshBridge) start() DSHStatus {
 		return st
 	}
 	port := config.DSHPort()
+	// 已由外部启动（DSH 自己发布的 dsh-port.json 里带真实端口）：直接复用。
+	if _, _, p, ok := discoverPortFile(); ok && tcpPortOpen("127.0.0.1", p) {
+		b.lastErr = ""
+		b.pid = 0
+		st := b.statusLocked()
+		b.mu.Unlock()
+		return st
+	}
 	// 端口已被占用：视为 DSH 已由外部启动，只补写桥文件
 	if tcpPortOpen("127.0.0.1", port) {
 		b.lastErr = ""
@@ -170,6 +287,10 @@ func (b *dshBridge) start() DSHStatus {
 		filtered = append(filtered, kv)
 	}
 	filtered = append(filtered, "DSH_HOME="+filepath.Join(home, "dsh-home"))
+	// 让 DSH 侧拉起的 MCP 子进程能回连 PdsTz（pentrack 双写 / platform-vuln）。
+	// 注：DSH 主进程内部会把 DSH_DRT_URL 显式写成 8080；PdsTz 的兼容监听（:8080）
+	// 与本进程同源处理，因此这里额外注入端口也无害。
+	filtered = append(filtered, "DSH_DRT_URL=http://127.0.0.1:"+strconv.Itoa(config.SelfPort()))
 	cmd.Env = filtered
 	if err := cmd.Start(); err != nil {
 		b.lastErr = "启动 DSH 失败: " + err.Error()
@@ -201,6 +322,16 @@ func (b *dshBridge) start() DSHStatus {
 				log.Printf("[dsh] DSH 进程启动后立即退出")
 				return
 			case <-ticker.C:
+				if _, _, p, ok := discoverPortFile(); ok && tcpPortOpen("127.0.0.1", p) {
+					b.mu.Lock()
+					b.ensurePortFileLocked(p)
+					if b.lastErr != "" {
+						b.lastErr = ""
+					}
+					b.mu.Unlock()
+					log.Printf("[dsh] DSH Web 就绪: http://127.0.0.1:%d", p)
+					return
+				}
 				if tcpPortOpen("127.0.0.1", port) {
 					b.mu.Lock()
 					b.ensurePortFileLocked(port)
@@ -240,56 +371,37 @@ func (b *dshBridge) stop() DSHStatus {
 	return b.statusLocked()
 }
 
-// statusLocked 返回当前状态（调用方需持锁）。
-func (b *dshBridge) statusLocked() DSHStatus {
-	home := config.DSHHome()
-	st := DSHStatus{
-		Configured: home != "",
-		Home:       home,
-		Exe:        config.DSHExe(),
-		Port:       config.DSHPort(),
-		PID:        b.pid,
-		PortFile:   b.portFilePath(),
-		Error:      b.lastErr,
-	}
-	// 判活以端口为准（见 status() 的说明）
-	st.Running = tcpPortOpen("127.0.0.1", st.Port)
-	if !st.Running {
-		st.URL, st.Token = "", ""
-		return st
-	}
-	if b.url != "" {
-		st.URL, st.Token = b.url, b.token
-	} else if u, t := readPortFile(b.portFilePath()); u != "" {
-		st.URL, st.Token = u, t
-	} else {
-		u, t := b.ensurePortFileLocked(st.Port)
-		st.URL, st.Token = u, t
-	}
-	return st
-}
-
 // ensurePortFileLocked 生成/刷新 dsh-port.json（带 token 的 URL），并记录到 b。
-// 若已有桥文件且 URL 有效则沿用其 token，避免每次刷新换 token 导致 iframe 重载。
+// 优先级：DSH 自己发布的桥文件（真实 launch token）> dataDir 已有桥文件 > 生成随机 token。
 func (b *dshBridge) ensurePortFileLocked(port int) (url, token string) {
+	if u, t, p, ok := discoverPortFile(); ok {
+		b.url, b.token = u, t
+		b.writePortFile(u, p)
+		return u, t
+	}
 	if u, t := readPortFile(b.portFilePath()); u != "" {
 		b.url, b.token = u, t
 		return u, t
 	}
 	token = newDSHToken()
 	url = "http://127.0.0.1:" + strconv.Itoa(port) + "/?token=" + token
+	b.writePortFile(url, port)
+	b.url, b.token = url, token
+	return url, token
+}
+
+// writePortFile 把桥文件写入 dataDir（/static/dsh-port.json 与 /api/dsh/port 的数据源）。
+func (b *dshBridge) writePortFile(u string, port int) {
 	payload := map[string]any{
 		"port": strconv.Itoa(port),
 		"src":  "pdstz-backend",
 		"ts":   time.Now().UnixMilli(),
-		"url":  url,
+		"url":  u,
 	}
 	data, _ := json.Marshal(payload)
 	if err := os.MkdirAll(b.dataDir, 0o755); err == nil {
 		_ = os.WriteFile(b.portFilePath(), data, 0o644)
 	}
-	b.url, b.token = url, token
-	return url, token
 }
 
 // ---------- HTTP handlers ----------

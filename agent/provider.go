@@ -154,6 +154,14 @@ func FromEnv() (Config, bool) {
 	if geminiKey == "" {
 		geminiKey = os.Getenv("GOOGLE_API_KEY")
 	}
+	// DeepSeek（OpenAI 兼容协议）：DEEPSEEK_API_KEY，或通用 PdsTz_LLM_API_KEY。
+	dsKey := os.Getenv("DEEPSEEK_API_KEY")
+	if dsKey == "" {
+		dsKey = os.Getenv("PdsTz_LLM_API_KEY")
+	}
+	if geminiKey == "" {
+		geminiKey = os.Getenv("GOOGLE_API_KEY")
+	}
 
 	if prov == "" {
 		switch {
@@ -163,6 +171,8 @@ func FromEnv() (Config, bool) {
 			prov = "openai"
 		case geminiKey != "":
 			prov = "gemini"
+		case dsKey != "":
+			prov = "deepseek"
 		default:
 			return Config{}, false
 		}
@@ -176,6 +186,16 @@ func FromEnv() (Config, bool) {
 		Stream: !isFalsy(os.Getenv("PdsTz_LLM_STREAM")),
 	}
 	switch prov {
+	case "deepseek":
+		// DeepSeek 走 OpenAI 兼容的 /chat/completions。
+		c.Format = llm.FormatOpenAI
+		c.APIKey = dsKey
+		if c.BaseURL == "" {
+			c.BaseURL = "https://api.deepseek.com"
+		}
+		if c.Model == "" {
+			c.Model = "deepseek-chat"
+		}
 	case "openai":
 		c.Format = llm.FormatOpenAI
 		c.APIKey = oaiKey
@@ -221,6 +241,15 @@ func ConfigFrom(provider, model, baseURL, apiKey, proxy string) Config {
 		Stream:  true, // 默认流式;调用方按 profile 覆盖
 	}
 	switch strings.TrimSpace(provider) {
+	case "deepseek":
+		// DeepSeek（OpenAI 兼容）：BaseURL 留空时用官方地址。
+		c.Format = llm.FormatOpenAI
+		if c.BaseURL == "" {
+			c.BaseURL = "https://api.deepseek.com"
+		}
+		if c.Model == "" {
+			c.Model = "deepseek-chat"
+		}
 	case "jev":
 		c.Jev = true
 		if c.Model == "" {

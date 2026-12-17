@@ -319,6 +319,8 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		// initSandbox so stdio discovery runs inside the sandbox container.
 		go s.discoverEmptyMCPsOnStartup()
 	}
+	// DSH 运行目录的 MCP 双写目标校正（8080 → PdsTz 端口，幂等）。
+	ensureDSHCordisPatch()
 	// DSH 自动拉起（P0）：显式开启 PdsTz_DSH_AUTOSTART / dsh.dsh_auto_start 且配置了
 	// DSH_HOME 时，在后台拉起 DSH 内核（不阻塞启动；失败只记日志，不影响主服务）。
 	if config.DSHAutoStart() && config.DSHHome() != "" {

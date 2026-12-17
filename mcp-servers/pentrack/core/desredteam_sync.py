@@ -94,7 +94,17 @@ _DEFAULT_PASSWORD = "admin123"
 
 
 def _current_user() -> str:
-    return _env("DESREDTEAM_USER", _DEFAULT_USER)
+    v = _env("DESREDTEAM_USER", "")
+    if v:
+        return v
+    try:
+        with open(_peer_file(".drt_config.json"), encoding="utf-8") as f:
+            u = str(json.load(f).get("username") or "").strip()
+            if u:
+                return u
+    except Exception:
+        pass
+    return _DEFAULT_USER
 
 
 def _peer_file(name: str) -> str:

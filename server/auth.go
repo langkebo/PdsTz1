@@ -85,9 +85,15 @@ func loadOrCreateJWTKey(keyDir, dataDir string) ([]byte, error) {
 
 // signJWT issues a 7-day HS256 token for user PdsTz.
 func signJWT(key []byte) (string, error) {
+	return signJWTWithTTL(key, jwtTTL)
+}
+
+// signJWTWithTTL issues an HS256 token for user PdsTz valid for ttl.
+// Used for long-lived internal service tokens (e.g. MCP dual-write hooks).
+func signJWTWithTTL(key []byte, ttl time.Duration) (string, error) {
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
 		Subject:   "PdsTz",
-		ExpiresAt: jwt.NewNumericDate(time.Now().Add(jwtTTL)),
+		ExpiresAt: jwt.NewNumericDate(time.Now().Add(ttl)),
 		IssuedAt:  jwt.NewNumericDate(time.Now()),
 	}).SignedString(key)
 }
@@ -198,6 +204,8 @@ func (s *Server) authInit(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, 403, "password_already_set", "密码已设置", nil)
 		return
 	}
+	// 首次设密成功：把双写凭据写到 pentrack 的 .drt_config.json，让 MCP 双写立即可用。
+	s.syncDualWriteConfig(req.Password)
 	tok, err := signJWT(s.jwtKey)
 	if err != nil {
 		writeProductError(w, 500, "token_failed", "token 生成失败", nil)
@@ -257,6 +265,8 @@ func (s *Server) authChangePassword(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, 500, "save_failed", "保存失败: "+err.Error(), nil)
 		return
 	}
+	// 改密成功：同步双写凭据（否则 MCP 双写仍用旧口令，401 后静默跳过）。
+	s.syncDualWriteConfig(req.NewPassword)
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
@@ -291,6 +301,8 @@ func (s *Server) authLogin(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, 401, "invalid_credentials", "用户名或密码错误", nil)
 		return
 	}
+	// 登录成功：顺带同步双写凭据（覆盖「设置密码早于本功能」的老库）。
+	s.syncDualWriteConfig(req.Password)
 	tok, err := signJWT(s.jwtKey)
 	if err != nil {
 		writeProductError(w, 500, "token_failed", "token 生成失败", nil)

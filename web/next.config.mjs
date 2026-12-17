@@ -37,7 +37,13 @@ function resolveBuildId() {
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   // 避免父目录的 lockfile 影响根目录推断及资源路径生成。
-  turbopack: { root: fileURLToPath(new URL(".", import.meta.url)) },
+  turbopack: {
+    root: fileURLToPath(new URL(".", import.meta.url)),
+    // 非 mock 构建：把 mock 数据源换成空替身，避免演示数据（data.ts）进生产包。
+    ...(isMock
+      ? {}
+      : { resolveAlias: { "@/lib/mock/handler": "./src/lib/mock/handler.stub.ts" } }),
+  },
   reactCompiler: true,
   // 可复现构建：Next 每次 build 会随机生成 BUILD_ID，并写进 index.html 与 RSC payload 等
   // 300+ 个产物，导致同一份源码两次构建得到不同的二进制。默认取当前提交的短哈希：
