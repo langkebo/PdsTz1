@@ -7,8 +7,8 @@ AI 自主渗透测试系统（Go 后端 + Next.js 前端）
 **简体中文** | [English](README_EN.md)
 
 <p>
-  <a href="https://www.chainreactors.ai" target="_blank" rel="noopener noreferrer">
-    <img src="screenshots/chainreactors.png" alt="ChainReactors" height="45" />
+  <a href="https://github.com/langkebo/PdsTz1" target="_blank" rel="noopener noreferrer">
+    <img src="screenshots/chainreactors.png" alt="PdsTz" height="45" />
   </a>
 </p>
 
@@ -16,41 +16,47 @@ AI 自主渗透测试系统（Go 后端 + Next.js 前端）
 
 ---
 
-> **链式反应「开源守护计划」**：免费为开源基础设施项目提供价值 3 万元/月的 CYBER AI 安全检测额度（赠送 3 个月），并由专业团队协助修复，零门槛服务开源社区。
-> 链接：[chainreactors.ai/guardian](https://www.chainreactors.ai/guardian/)
+> **PdsTz** 是基于 [ARTEX](https://github.com/Autumn-27/ARTEX) 的自主渗透测试平台（Go 后端 + Next.js 前端），本仓库为个人学习 / 研究向去品牌改造版本，并逐步接入原 DesBot 的 DSH 内核与 MCP 能力面（见下「DSH 内核与 MCP 能力面」）。
 
 ## 截图预览
 
-> 完整交互见[在线 Demo](https://artex-demo-ruoji6.vercel.app/)。
+> 界面截图取自本系统的原生页面。完整交互可在本地启动后浏览。
 
-| 仪表盘（总览 / Token 消耗 / 活动流） | 任务列表 |
+| 仪表盘（攻击态势中心） | 渗透项目总览（DRT Mode） |
 | :---: | :---: |
-| ![仪表盘](screenshots/dashboard.png) | ![任务](screenshots/tasks.png) |
+| ![仪表盘](screenshots/dashboard.png) | ![渗透项目总览](screenshots/penetration-overview.png) |
 
-| 任务 · 执行过程（会话 / 工具调用） | 探索链路 |
+| 项目管理 | 资产管理 |
 | :---: | :---: |
-| ![执行过程](screenshots/sessions.png) | ![探索链路](screenshots/graph.png) |
+| ![项目管理](screenshots/projects.png) | ![资产管理](screenshots/assets.png) |
 
-| 发现 | 资产 |
+| 漏洞管理 | 漏洞观察 |
 | :---: | :---: |
-| ![发现](screenshots/findings.png) | ![资产](screenshots/assets.png) |
+| ![漏洞管理](screenshots/findings.png) | ![漏洞观察](screenshots/findings-view.png) |
 
-| 资产覆盖图（力导向布局 · 已测高亮 · 节点折叠展开） |
-| :---: |
-| ![资产覆盖图](screenshots/assets_test.png) |
-
-| 流量录制 | 人在环路对话 |
+| 信息收集（FOFA） | 信息收集 · 查询语法 |
 | :---: | :---: |
-| ![流量](screenshots/traffic.png) | ![对话](screenshots/chat.png) |
+| ![信息收集](screenshots/info-collect.png) | ![信息收集查询](screenshots/info-collect-query.png) |
 
-| Agent 管理 | LLM 配置 |
+| DeepSeek 对话 | DSH 对话 |
 | :---: | :---: |
-| ![Agent](screenshots/agents.png) | ![LLM](screenshots/llm.png) |
+| ![DeepSeek 对话](screenshots/chat.png) | ![DSH 对话](screenshots/dsh-chat.png) |
 
-| 拦截审批 | 后端日志 |
+| 股权穿透（子孙公司） | 供应链 |
 | :---: | :---: |
-| ![拦截](screenshots/intercept.png) | ![日志](screenshots/logs.png) |
+| ![股权穿透](screenshots/equity-penetration.png) | ![供应链](screenshots/supply-chain.png) |
 
+| DesShell 控制台 | 平台权限（RBAC） |
+| :---: | :---: |
+| ![DesShell 控制台](screenshots/winsvc-console.png) | ![平台权限](screenshots/platform-rbac.png) |
+
+| 系统设置 · 基本设置 | 系统设置 · 资产管理 |
+| :---: | :---: |
+| ![基本设置](screenshots/settings-basic.png) | ![资产管理设置](screenshots/settings-assets.png) |
+
+| 系统设置 · 安全设置 | 系统设置 · 日志审计 |
+| :---: | :---: |
+| ![安全设置](screenshots/settings-security.png) | ![日志审计](screenshots/log-audit.png) |
 
 ---
 
@@ -507,6 +513,25 @@ server {
 ---
 
 
+
+## DSH 内核与 MCP 能力面（PdsTz 增强）
+
+PdsTz 在 ARTEX 基础上把原 DesBot 的「DSH 内核（决策/执行）+ MCP 能力面」以**松耦合**方式接入：
+
+- **DSH 内核**（DeepSeek Harness，.electron/Node，默认 `:43110`）作为**外部进程**运行，不打包进本仓库；通过 `PdsTz_DSH_HOME` 指向 DSH 运行目录即可接入。
+- **后端桥**（`server/dsh.go`）：`GET /api/dsh/status`、`POST /api/dsh/start|stop`、`GET /api/dsh/port`、`GET /static/dsh-port.json`（`dsh-port.json` 写入 `data/`，供前端 iframe 拿带 token 的地址）。
+- **MCP 能力面**（`db/dsh_seed.go`）：自动把 `workflow-pipeline`（25 个 `workflow_*` 工具）与 `pentrack`（25 个项目图谱工具）两个 stdio MCP 种入 `mcp_servers` 表（默认 disabled，在「系统 → MCP」页启用）。Python 解释器自动挑能 `import mcp` 的（`PdsTz_PYTHON` 可覆盖）。
+- **技能绑定**：`skills/pentest-batch-techniques/SKILL.md` 的 frontmatter 写 `mcps: workflow-pipeline`、`skills/pentrack-drt-dualwrite/SKILL.md` 写 `mcps: pentrack`——技能被调用时才解锁对应 MCP 工具（skill-gated）。
+- 相关配置：`config.json` 的 `dsh` 段（`dsh_home` / `dsh_port` / `dsh_exe`），或环境变量 `PdsTz_DSH_HOME` / `PdsTz_DSH_PORT` / `PdsTz_DSH_EXE`。
+
+> 未配置 `PdsTz_DSH_HOME` 时 DSH 相关页面显示「未配置」，不影响其他功能；DSH 是可选增强。
+
+### 开发素材参考
+
+- `reference/original-dshbot/`：从原项目 `DRT-DSBOT.7z` 提取的**开发参考素材**（品牌图片、提示词/人格、配置/规则、i18n 文案、前端桥接脚本、ds-bot 插件源码、office 技能、vshell_mcp），供替换与对照，**不是运行代码**。见该目录 `README.md`。
+- `docs/`：开发方案、集成分析、DSH 接入方案、技术文档、API 契约等。
+
+---
 
 ## 开发
 

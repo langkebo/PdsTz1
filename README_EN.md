@@ -7,8 +7,8 @@ AI Autonomous Penetration Testing System (Go Backend + Next.js Frontend)
 [简体中文](README.md) | **English**
 
 <p>
-  <a href="https://www.chainreactors.ai" target="_blank" rel="noopener noreferrer">
-    <img src="screenshots/chainreactors.png" alt="ChainReactors" height="45" />
+  <a href="https://github.com/langkebo/PdsTz1" target="_blank" rel="noopener noreferrer">
+    <img src="screenshots/chainreactors.png" alt="PdsTz" height="45" />
   </a>
 </p>
 
@@ -16,40 +16,47 @@ AI Autonomous Penetration Testing System (Go Backend + Next.js Frontend)
 
 ---
 
-> **ChainReactors Open Source Guardian Program**: Free CYBER AI security testing credits worth ¥30,000/month (3 months complimentary) for open-source infrastructure projects, with hands-on remediation assistance from our security team — zero-barrier support for the open-source community.
-> Link: [chainreactors.ai/guardian](https://www.chainreactors.ai/guardian/)
+> **PdsTz** is an autonomous penetration testing platform (Go backend + Next.js frontend) based on [ARTEX](https://github.com/Autumn-27/ARTEX). This repository is a de-branded build for personal study / research, progressively adding the DSH kernel and MCP capability surface from the original DesBot (see "DSH Kernel & MCP Capability" below).
 
 ## Screenshots
 
-> Try the full interactive UI in the [Live Demo](https://artex-demo-ruoji6.vercel.app/).
+> Screenshots are from the system's native pages. Start locally to browse the full UI.
 
-| Dashboard (Overview / Token Usage / Activity Stream) | Task List |
+| Dashboard (Attack Posture Center) | Penetration Project Overview (DRT Mode) |
 | :---: | :---: |
-| ![Dashboard](screenshots/dashboard.png) | ![Tasks](screenshots/tasks.png) |
+| ![Dashboard](screenshots/dashboard.png) | ![Penetration Overview](screenshots/penetration-overview.png) |
 
-| Task Execution (Sessions / Tool Calls) | Exploration Graph |
+| Projects | Assets |
 | :---: | :---: |
-| ![Execution](screenshots/sessions.png) | ![Exploration Graph](screenshots/graph.png) |
+| ![Projects](screenshots/projects.png) | ![Assets](screenshots/assets.png) |
 
-| Findings | Assets |
+| Vulnerability Management | Vulnerability View |
 | :---: | :---: |
-| ![Findings](screenshots/findings.png) | ![Assets](screenshots/assets.png) |
+| ![Vulnerability Management](screenshots/findings.png) | ![Vulnerability View](screenshots/findings-view.png) |
 
-| Asset Coverage Graph (Force-Directed · Tested Highlight · Collapse/Expand) |
-| :---: |
-| ![Asset Coverage Graph](screenshots/assets_test.png) |
-
-| Traffic Recording | Human-in-the-Loop Chat |
+| Info Collection (FOFA) | Info Collection · Query Syntax |
 | :---: | :---: |
-| ![Traffic](screenshots/traffic.png) | ![Chat](screenshots/chat.png) |
+| ![Info Collection](screenshots/info-collect.png) | ![Info Collection Query](screenshots/info-collect-query.png) |
 
-| Agent Management | LLM Configuration |
+| DeepSeek Chat | DSH Chat |
 | :---: | :---: |
-| ![Agents](screenshots/agents.png) | ![LLM](screenshots/llm.png) |
+| ![DeepSeek Chat](screenshots/chat.png) | ![DSH Chat](screenshots/dsh-chat.png) |
 
-| Intercept Approvals | Backend Logs |
+| Equity Penetration | Supply Chain |
 | :---: | :---: |
-| ![Intercept](screenshots/intercept.png) | ![Logs](screenshots/logs.png) |
+| ![Equity Penetration](screenshots/equity-penetration.png) | ![Supply Chain](screenshots/supply-chain.png) |
+
+| DesShell Console | Platform RBAC |
+| :---: | :---: |
+| ![DesShell Console](screenshots/winsvc-console.png) | ![Platform RBAC](screenshots/platform-rbac.png) |
+
+| Settings · Basic | Settings · Assets |
+| :---: | :---: |
+| ![Settings Basic](screenshots/settings-basic.png) | ![Settings Assets](screenshots/settings-assets.png) |
+
+| Settings · Security | Settings · Log Audit |
+| :---: | :---: |
+| ![Settings Security](screenshots/settings-security.png) | ![Log Audit](screenshots/log-audit.png) |
 
 ---
 
@@ -492,6 +499,26 @@ server {
 > Only set `NEXT_PUBLIC_SSE_BASE` at **build time** if SSE must use a different origin (e.g. a dedicated subdomain); it is baked into the static bundle during `next build` and has no effect at container runtime.
 
 ---
+
+## DSH Kernel & MCP Capability (PdsTz extension)
+
+PdsTz integrates the original DesBot's DSH kernel (decision/execution) and MCP capability surface in a **loosely coupled** way on top of ARTEX:
+
+- **DSH kernel** (DeepSeek Harness, Electron/Node, default `:43110`) runs as an **external process** and is not bundled in this repository; point `PdsTz_DSH_HOME` at the DSH runtime directory to connect.
+- **Backend bridge** (`server/dsh.go`): `GET /api/dsh/status`, `POST /api/dsh/start|stop`, `GET /api/dsh/port`, `GET /static/dsh-port.json` (`dsh-port.json` is written under `data/` for the frontend iframe to get the tokenized URL).
+- **MCP capability** (`db/dsh_seed.go`): auto-seeds two stdio MCP servers — `workflow-pipeline` (25 `workflow_*` tools) and `pentrack` (25 project-graph tools) — into the `mcp_servers` table (disabled by default; enable in System → MCP). The Python interpreter is auto-selected to one that can `import mcp` (override with `PdsTz_PYTHON`).
+- **Skill binding**: `skills/pentest-batch-techniques/SKILL.md` declares `mcps: workflow-pipeline` and `skills/pentrack-drt-dualwrite/SKILL.md` declares `mcps: pentrack`; the MCP tools unlock only when the skill is invoked (skill-gated).
+- Config: the `dsh` block in `config.json` (`dsh_home` / `dsh_port` / `dsh_exe`), or env vars `PdsTz_DSH_HOME` / `PdsTz_DSH_PORT` / `PdsTz_DSH_EXE`.
+
+> Without `PdsTz_DSH_HOME`, DSH pages show "not configured" and everything else works normally — DSH is an optional enhancement.
+
+### Development reference materials
+
+- `reference/original-dshbot/`: development reference materials extracted from `DRT-DSBOT.7z` (brand images, prompts/personas, configs/rules, i18n, frontend bridge scripts, ds-bot plugin sources, office skills, vshell_mcp) for replacement and cross-reference — **not runtime code**. See its `README.md`.
+- `docs/`: development plan, integration analysis, DSH integration plan, technical docs, API contracts, etc.
+
+---
+
 
 ## Development
 
