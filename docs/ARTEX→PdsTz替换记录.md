@@ -65,7 +65,15 @@
   - remote 现为 SSH：`git@github.com:langkebo/PdsTz1.git`（后续 push 直接 `git push` 即可，SSH key 已认证）。
 - ⚠️ 仍未改：docker 镜像名 `ruoji6/artex*`（docker-compose 默认值）、`docs/` 被 .gitignore 的 `/docs/` 忽略（docs 未进仓库）。
 
-## 七、下一步二开入口（对照之前的分析）
+## 七、二开素材迁入（2026-12-17 中午）
+
+已迁入仓库并推送（commit `8d88750`，467 文件变更）：
+- **79 个旧项目技能** → `skills/`（与原有 3 个共 **82 个**；格式均为 `skills/<name>/SKILL.md`，目录名全部符合 `validSkillName` 规则；无重名）。
+- **二开文档** → `docs/`（19 个）：开发方案、集成分析、对照分析、决策分析、API 契约、技术文档、复刻方案、验收记录、替换记录等；新增 `docs/二次开发文档索引.md` 做导航。.gitignore 的 `/docs/` 改为 `!/docs/` 放行。
+
+**未迁入（仓库外 `I:\REA\pdstz\PdsTz\`）**：`backend/`(170MB，旧 drt-lite/DSH/DesShell 二进制与源码)、`frontend/`(43MB，旧 DRT/C2/DSH 前端产物)、`scripts/`(旧构建脚本)、`reference/`、`api/`(已拷入 docs)。这些属于旧方案（复用 drt-lite + 重写 DRT 前端）的素材，与本仓库（ARTEX 源码路线）不是同一套技术栈，仅作历史参考、不混入仓库。
+
+## 八、下一步二开入口（对照之前的分析）
 
 - Go 后端可改（源码在 `cmd/pdstz`、`server/`、`agent/`、`db/`、`mcphttp/`、`graph` 等）
 - Next.js 前端可改（`web/src/`）
