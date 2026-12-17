@@ -1,0 +1,273 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-pdstz}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?请在 .env 设置 POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-pdstz}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks:
+      - pdstz-internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-pdstz} -d ${POSTGRES_DB:-pdstz}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  # 收敛宿主机 Docker API 权限：使用内置认证与策略校验代理，仅放行沙箱容器管理所需的最少接口，
+  # 强制非 root、无特权、禁用宿主机命名空间、受限数据目录挂载，且仅允许操作 pdstz-sbx-* 沙箱容器。
+  # 本服务仅挂载 pdstz-internal 网络，不接入 pdstz-sandbox，也不对宿主机公布 2375 端口。
+  docker-socket-proxy:
+    image: ${PdsTz_IMAGE:-ruoji6/artex}:${PdsTz_TAG:-latest}
+    entrypoint: ["/app/pdstz"]
+    command: ["docker-proxy"]
+    environment:
+      TZ: Asia/Shanghai
+      PdsTz_DOCKER_PROXY_LISTEN: ":2375"
+      PdsTz_DOCKER_PROXY_SOCKET: "/var/run/docker.sock"
+      PdsTz_DOCKER_PROXY_TOKEN: ${PdsTz_DOCKER_PROXY_TOKEN:?新版配置尚未补全，请再运行一次 ./update.sh --upgrade（会自动补全 .env）/ New config not initialized - run ./update.sh --upgrade again (it fills in .env automatically)}
+      PdsTz_HOST_DATA_DIR: ${PdsTz_HOST_DATA_DIR:?新版配置尚未补全，请再运行一次 ./update.sh --upgrade（会自动补全 .env）/ New config not initialized - run ./update.sh --upgrade again (it fills in .env automatically)}
+      PdsTz_SANDBOX_NETWORK: ${PdsTz_SANDBOX_NETWORK:-pdstz-sandbox}
+      PdsTz_SANDBOX_ALLOW_NET_RAW: ${PdsTz_SANDBOX_ALLOW_NET_RAW:-true}
+      PdsTz_SANDBOX_RUNTIME: ${PdsTz_SANDBOX_RUNTIME:-}
+      # 必须与 pdstz 服务的 PdsTz_SANDBOX_USER 一致；proxy 只放行这一个 uid:gid。
+      PdsTz_SANDBOX_USER: ${PdsTz_SANDBOX_USER:-1000:1000}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      # 只读挂入宿主机数据目录（同路径），供 proxy 逐级 Lstat 校验 bind 源，拒绝符号链接逃逸。
+      - ${PdsTz_HOST_DATA_DIR}:${PdsTz_HOST_DATA_DIR}:ro
+    networks:
+      pdstz-internal:
+        aliases:
+          - docker-socket-proxy
+    healthcheck:
+      test: ["CMD-SHELL", "curl --noproxy '*' -fsS --max-time 3 -H \"X-PdsTz-Docker-Token: $${PdsTz_DOCKER_PROXY_TOKEN}\" http://127.0.0.1:2375/_ping >/dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    cap_drop:
+      - ALL
+    # 只读遍历能力：逐级 Lstat 校验 bind 源时需要穿过宿主机上可能是 0750 的父目录（如 /home/ubuntu）。
+    cap_add:
+      - DAC_READ_SEARCH
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    mem_limit: 128m
+    pids_limit: 64
+    restart: unless-stopped
+
+  # 一次性：把 Postgres 的应用账号拆成非超级用户（pdstz 只拿这个账号的 DSN）。
+  # 超级用户口令只存在于 postgres 与本容器；控制面即使被攻破也无法 COPY ... FROM PROGRAM。
+  # 幂等：每次 up 都会确保角色存在、口令一致，并把 public 下的对象属主转给应用账号。
+  postgres-roles:
+    image: postgres:16-alpine
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-pdstz}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?请在 .env 设置 POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB:-pdstz}
+      APP_USER: ${PdsTz_PG_APP_USER:-pdstz_app}
+      APP_PASSWORD: ${PdsTz_PG_APP_PASSWORD:?新版配置尚未补全，请再运行一次 ./update.sh --upgrade（会自动补全 .env）/ New config not initialized - run ./update.sh --upgrade again (it fills in .env automatically)}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        if [ "$$APP_USER" = "$$PGUSER" ]; then
+          echo "PdsTz_PG_APP_USER must differ from POSTGRES_USER" >&2; exit 1
+        fi
+        psql -v ON_ERROR_STOP=1 -v app="$$APP_USER" -v pw="$$APP_PASSWORD" <<'SQL'
+        SET lock_timeout = '60s';
+        SELECT format('CREATE ROLE %I LOGIN', :'app') WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'app') \gexec
+        SELECT format('ALTER ROLE %I LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD %L', :'app', :'pw') \gexec
+        SELECT format('ALTER DATABASE %I OWNER TO %I', current_database(), :'app') \gexec
+        SELECT format('ALTER SCHEMA public OWNER TO %I', :'app') \gexec
+        SELECT format('ALTER TABLE %I.%I OWNER TO %I', schemaname, tablename, :'app') FROM pg_tables WHERE schemaname = 'public' \gexec
+        SELECT format('ALTER VIEW %I.%I OWNER TO %I', schemaname, viewname, :'app') FROM pg_views WHERE schemaname = 'public' \gexec
+        SELECT format('ALTER MATERIALIZED VIEW %I.%I OWNER TO %I', schemaname, matviewname, :'app') FROM pg_matviews WHERE schemaname = 'public' \gexec
+        SELECT format('ALTER SEQUENCE %s OWNER TO %I', c.oid::regclass, :'app') FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'S' AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype IN ('a', 'i')) \gexec
+        SELECT format('ALTER ROUTINE %s OWNER TO %I', p.oid::regprocedure, :'app') FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.prokind IN ('f', 'p') \gexec
+        SELECT format('ALTER TYPE %s OWNER TO %I', t.oid::regtype, :'app') FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace WHERE n.nspname = 'public' AND t.typtype IN ('e', 'd', 'r', 'm') \gexec
+        SQL
+    networks:
+      - pdstz-internal
+    restart: "no"
+
+  # 一次性：把 ./data 与 ./skills 的属主迁移到 PdsTz_RUN_AS（控制面以该非 root 身份运行）。
+  # GNU chown -R 默认不跟随符号链接、基于 fd 遍历，沙箱预置的符号链接无法把 chown 引到数据目录之外。
+  # 数据目录只在属主变化时整体迁移一次（.pdstz-owner 记录），skills 很小每次都校正。
+  pdstz-perms:
+    image: ${PdsTz_IMAGE:-ruoji6/artex}:${PdsTz_TAG:-latest}
+    user: "0:0"
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        case "$$PdsTz_RUN_AS" in
+          0|0:*|*:0|"") echo "PdsTz_RUN_AS must be a non-root uid:gid" >&2; exit 1 ;;
+        esac
+        if [ "$$(cat /app/data/.pdstz-owner 2>/dev/null || true)" != "$$PdsTz_RUN_AS" ]; then
+          chown -R "$$PdsTz_RUN_AS" /app/data
+          echo "$$PdsTz_RUN_AS" > /app/data/.pdstz-owner
+        fi
+        chown "$$PdsTz_RUN_AS" /app/data /app/data/.pdstz-owner
+        chown -R "$$PdsTz_RUN_AS" /app/skills
+    environment:
+      PdsTz_RUN_AS: ${PdsTz_RUN_AS:-1000:1000}
+    volumes:
+      - ./data:/app/data
+      - ./skills:/app/skills
+    network_mode: none
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_READ_SEARCH
+    restart: "no"
+
+  pdstz:
+    image: ${PdsTz_IMAGE:-ruoji6/artex}:${PdsTz_TAG:-latest}
+    # 控制面不以 root 运行（必须与 PdsTz_SANDBOX_USER 一致，才能读写沙箱产生的工作区文件）。
+    user: ${PdsTz_RUN_AS:-1000:1000}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      docker-socket-proxy:
+        condition: service_healthy
+      postgres-roles:
+        condition: service_completed_successfully
+      pdstz-perms:
+        condition: service_completed_successfully
+    environment:
+      TZ: Asia/Shanghai
+      PdsTz_TAG: ${PdsTz_TAG:-}
+      # 非超级用户应用账号（由 postgres-roles 创建）；超级用户口令不进入控制面容器。
+      PdsTz_PG_DSN: postgres://${PdsTz_PG_APP_USER:-pdstz_app}:${PdsTz_PG_APP_PASSWORD}@postgres:5432/${POSTGRES_DB:-pdstz}?sslmode=disable
+      HOME: /tmp
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      PdsTz_LLM_PROVIDER: ${PdsTz_LLM_PROVIDER:-}
+      PdsTz_LLM_MODEL: ${PdsTz_LLM_MODEL:-}
+      PdsTz_LLM_BASE_URL: ${PdsTz_LLM_BASE_URL:-}
+      PdsTz_LLM_PROXY: ${PdsTz_LLM_PROXY:-}
+      PdsTz_HTTP_USER_AGENT: ${PdsTz_HTTP_USER_AGENT:-}
+      PdsTz_TOOL_MEMORY_LIMIT_MB: ${PdsTz_TOOL_MEMORY_LIMIT_MB:-}
+      PdsTz_TOOL_TIMEOUT_S: ${PdsTz_TOOL_TIMEOUT_S:-}
+      PdsTz_TOOL_PIDS_LIMIT: ${PdsTz_TOOL_PIDS_LIMIT:-}
+      # 沙箱容器隔离配置（子 Agent 的 Bash / 文件 / 脚本 / Playwright 在独立容器内执行）
+      PdsTz_SANDBOX_MODE: ${PdsTz_SANDBOX_MODE:-docker}
+      PdsTz_DOCKER_HOST: ${PdsTz_DOCKER_HOST:-http://docker-socket-proxy:2375}
+      PdsTz_DOCKER_PROXY_TOKEN: ${PdsTz_DOCKER_PROXY_TOKEN:-}
+      # 宿主机 Docker 早于 25 时设为 1.43；留空使用默认 1.44
+      PdsTz_DOCKER_API_VERSION: ${PdsTz_DOCKER_API_VERSION:-}
+      PdsTz_SANDBOX_IMAGE: ${PdsTz_SANDBOX_IMAGE:-ruoji6/artex-sandbox:latest}
+      PdsTz_SANDBOX_NETWORK: ${PdsTz_SANDBOX_NETWORK:-pdstz-sandbox}
+      PdsTz_SANDBOX_RUNTIME: ${PdsTz_SANDBOX_RUNTIME:-}
+      PdsTz_SANDBOX_USER: ${PdsTz_SANDBOX_USER:-1000:1000}
+      # auto 自动探测 pdstz-sandbox 网桥网关地址（如 http://172.30.0.1:8788），兼容 enable_icc=false
+      PdsTz_SANDBOX_PROXY_URL: ${PdsTz_SANDBOX_PROXY_URL:-auto}
+      PdsTz_HOST_DATA_DIR: ${PdsTz_HOST_DATA_DIR:?新版配置尚未补全，请再运行一次 ./update.sh --upgrade（会自动补全 .env）/ New config not initialized - run ./update.sh --upgrade again (it fills in .env automatically)}
+      PdsTz_SANDBOX_MEMORY_MB: ${PdsTz_SANDBOX_MEMORY_MB:-2048}
+      PdsTz_SANDBOX_CPUS: ${PdsTz_SANDBOX_CPUS:-2}
+      PdsTz_SANDBOX_PIDS_LIMIT: ${PdsTz_SANDBOX_PIDS_LIMIT:-256}
+      PdsTz_SANDBOX_SHM_MB: ${PdsTz_SANDBOX_SHM_MB:-512}
+      PdsTz_SANDBOX_AUTO_STOP: ${PdsTz_SANDBOX_AUTO_STOP:-true}
+      PdsTz_SANDBOX_SESSION_IDLE_MIN: ${PdsTz_SANDBOX_SESSION_IDLE_MIN:-20}
+      # 允许沙箱内经 file-cap 授权的 nmap/nping/ping 使用 CAP_NET_RAW（普通进程 CapEff=0）；
+      # 若运行不受信任的自定义镜像可设为 false 以强制开启 no-new-privileges:true
+      PdsTz_SANDBOX_ALLOW_NET_RAW: ${PdsTz_SANDBOX_ALLOW_NET_RAW:-true}
+      PdsTz_PROXY_BLOCK_PRIVATE: ${PdsTz_PROXY_BLOCK_PRIVATE:-false}
+      # 宿主机局域网地址。这些地址上的其他端口仍可扫描；:8787 / :8788 由抓包代理拒绝，避免沙箱借代理回连管理口。
+      PdsTz_PROXY_PROTECT_IPS: ${PdsTz_PROXY_PROTECT_IPS:-}
+      # 全流量透明代理网关配置（#218 Phase 3：与 pdstz-gateway 共享鉴权令牌）
+      PdsTz_SANDBOX_TRANSPARENT: ${PdsTz_SANDBOX_TRANSPARENT:-true}
+      PdsTz_SANDBOX_DNS: ${PdsTz_SANDBOX_DNS:-}
+      PdsTz_GATEWAY_TOKEN: ${PdsTz_GATEWAY_TOKEN:-}
+    ports:
+      - "8787:8787"
+      - "8788:8788"
+    volumes:
+      # 把数据目录（含 jwt.key、SQLite 等）绑定到项目根目录的 data/，
+      # 方便在宿主机直接查看/备份，容器重建也不丢。
+      - ./data:/app/data
+      # 把项目根目录的 skills 挂进容器（覆盖镜像内置的 /app/skills）；
+      # 改 skill 无需重建镜像，容器读的就是宿主机这份。
+      - ./skills:/app/skills
+    networks:
+      - pdstz-internal
+      # 直接接入 pdstz-sandbox 二层网段以消除网桥 SNAT，让抓包代理拿到真实沙箱容器源 IP（#218）。
+      # 需配合 scripts/pdstz-sandbox-firewall.sh 仅放行沙箱网桥到本容器 :8788，并阻断 :8787 管理口。
+      - pdstz-sandbox
+    # 主服务已剥离重工具链，资源上限主要用于控制面进程
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: ${PdsTz_MEMORY_LIMIT:-2g}
+    memswap_limit: ${PdsTz_MEMORY_LIMIT:-2g}
+    pids_limit: ${PdsTz_PIDS_LIMIT:-512}
+    restart: unless-stopped
+
+  # 独立透明代理网关（#218 Phase 3）：仅本容器持有 CAP_NET_ADMIN，接管 pdstz-sandbox 网桥的
+  # 全部 TCP / DNS / UDP 流量并阻断直连外网 NAT，沙箱容器继续保持非 root + CapDrop: ALL。
+  pdstz-gateway:
+    image: ${PdsTz_GATEWAY_IMAGE:-ruoji6/artex-gateway}:${PdsTz_TAG:-latest}
+    build:
+      context: .
+      dockerfile: Dockerfile.gateway
+    depends_on:
+      pdstz:
+        condition: service_started
+    network_mode: host
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    environment:
+      TZ: Asia/Shanghai
+      PdsTz_GATEWAY_CONTROL_URL: http://127.0.0.1:8787
+      PdsTz_GATEWAY_MITM_ADDR: 127.0.0.1:8788
+      PdsTz_GATEWAY_TOKEN: ${PdsTz_GATEWAY_TOKEN:-}
+      PdsTz_GATEWAY_MODE: ${PdsTz_GATEWAY_MODE:-tun}
+      PdsTz_SANDBOX_SUBNET: ${PdsTz_SANDBOX_SUBNET:-172.30.0.0/16}
+      PdsTz_SANDBOX_GATEWAY: ${PdsTz_SANDBOX_GATEWAY:-172.30.0.1}
+      PdsTz_GATEWAY_TCP_PORT: ${PdsTz_GATEWAY_TCP_PORT:-15001}
+      PdsTz_GATEWAY_UDP_PORT: ${PdsTz_GATEWAY_UDP_PORT:-15002}
+      PdsTz_GATEWAY_DNS_PORT: ${PdsTz_GATEWAY_DNS_PORT:-15053}
+      PdsTz_GATEWAY_APPLY_IPTABLES: ${PdsTz_GATEWAY_APPLY_IPTABLES:-true}
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    mem_limit: 256m
+    pids_limit: 128
+    restart: unless-stopped
+
+networks:
+  pdstz-internal:
+    # 固定名称（不带 compose 项目名前缀）。容器连接多个网络时，Docker 按网络名字母顺序
+    # 选择默认路由与端口发布所用的网络；若部署目录名为 PdsTz，自动生成的
+    # pdstz_pdstz-internal 会排在 pdstz-sandbox 之后，导致 8787/8788 被转发到沙箱网桥，
+    # 外部无法访问且本机请求被识别为沙箱来源。固定为 pdstz-internal 保证始终排在前面。
+    name: pdstz-internal
+    driver: bridge
+  pdstz-sandbox:
+    name: ${PdsTz_SANDBOX_NETWORK:-pdstz-sandbox}
+    driver: bridge
+    ipam:
+      config:
+        - subnet: ${PdsTz_SANDBOX_SUBNET:-172.30.0.0/16}
+          gateway: ${PdsTz_SANDBOX_GATEWAY:-172.30.0.1}
+    driver_opts:
+      # 关闭沙箱容器间互通，防止被反制的任务容器横向攻击其他任务容器。
+      # 沙箱经网桥网关访问宿主机上发布的 :8788 抓包代理。
+      # 宿主机还需执行 scripts/pdstz-sandbox-firewall.sh，丢掉沙箱网桥到 :8787、
+      # 内部网络（postgres / docker-socket-proxy）和 169.254.169.254 的直连。
+      com.docker.network.bridge.enable_icc: "false"
+volumes:
+  pgdata:
