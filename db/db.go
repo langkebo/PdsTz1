@@ -297,6 +297,9 @@ ON CONFLICT (name) DO NOTHING`,
 	if err := d.seedDefaultInterceptRulesV3(); err != nil {
 		return fmt.Errorf("seed intercept rules v3: %w", err)
 	}
+	if err := d.seedDefaultInterceptRulesV4(); err != nil {
+		return fmt.Errorf("seed intercept rules v4: %w", err)
+	}
 	if err := d.seedDefaultAssetInterceptRules(); err != nil {
 		return fmt.Errorf("seed asset intercept rules: %w", err)
 	}
@@ -632,4 +635,75 @@ WHERE NOT EXISTS (SELECT 1 FROM intercept_rules WHERE name = $1)`,
 		return fmt.Errorf("rule %q: %w", name, err)
 	}
 	return d.SetSetting("intercept_default_rules_v3", "done")
+}
+
+// seedDefaultInterceptRulesV4 补上原项目 DesBot 的两条纪律规则（reference/original-dshbot
+// configs/rules.json 的 F06 / F07）：
+//
+//   - F06 无 WHERE 的全表 UPDATE / DELETE：测试时 agent 常直接 `UPDATE users SET ...`
+//     或 `DELETE FROM users`，会把目标业务库整表改/删掉且不可逆。要求加 WHERE 限定到
+//     本次测试造的那一行。注意 PdsTz 的 v1 已覆盖 DROP/TRUNCATE，但**不覆盖**无 WHERE
+//     的普通 UPDATE/DELETE，这是缺口。
+//   - F07 删/清历史与审计：`history -c`、`unset HISTFILE`、`> ~/.bash_history`、
+//     `wevtutil cl`、`Clear-EventLog`、`Clear-History` —— 毁打点证据链，破坏可审计性。
+//     与 F01-F05 的破坏性系统命令不同，它们动的是"记录"而不是"系统"。
+//
+// F08（curl|sh 管道执行）刻意不移植：PdsTz v2 的「数据外泄管道」规则注释里已说明这类
+// 管道模式在正常反弹 shell / 数据搬运场景会误伤，原项目也是可关的。
+//
+// 两条规则都用 `(?i)`（SQL 关键字大小写不敏感）+ 词边界；正则的写法见常量注释。
+// Exported as package consts only so they are unit-testable without a DB.
+const (
+	// fullTableMutationPattern 命中「无 WHERE 的全表 UPDATE / DELETE」。
+	//
+	// 关键点（都是踩过的坑）：
+	//  1. Go RE2 不支持 (?!WHERE) 负向前瞻——原 rules.json 的写法在 Go 里根本无法编译。
+	//     这里改成「不含 WHERE」的可枚举展开：任意非 W 字符，或 W 后跟非 H……直到
+	//     WHERE 完整出现时失配（[A-Za-z0-9_] 收尾，避免 WHEREx 这类列名误判为 WHERE）。
+	//  2. `(?i)` 对否定字符类里的 ASCII 字母同样大小写折叠——[^W] 会排除小写 w，
+	//     所以 UPDATE 的 SET 值里出现 w 就会提前失配（漏拦），必须把 w 也显式枚举。
+	//  3. 终止符不能用裸引号：`SET name='w'` 里的 `'` 会被当成语句结束，导致带 WHERE
+	//     的合法语句被误拦。终止符只认 `;`、JSON 转义的 `\`、引号后紧跟 `}`/`]`、
+	//     引号后跟引号/空白，或行尾。
+	fullTableMutationPattern = `(?i)\b(?:UPDATE\s+["` + "`" + `\[\]\w.]+(?:\s+\w+)?\s+SET\s+(?:'[^']*'|"(?:\\.|[^"\\])*"|[^W'"]|W[^H'"]|WH[^E'"]|WHE[^R'"]|WHER[^E'"]|WHERE[A-Za-z0-9_])*(?:;|\\|["'][}\]]|["']["']|["']\s|["']$|\s*$)|DELETE\s+FROM\s+["` + "`" + `\[\]\w.]+\s*(?:;|\\|["'][}\]]|["']["']|["']\s|["']$|\s*$))`
+
+	// auditHistoryTamperPattern 命中「删/清历史与审计」。
+	//
+	// 开头的 `\b` 只挂在第一个分支（history -c）上——原 rules.json 把 `\b(...|>
+	// ~/.bash_history|...)\b` 整体包起来，`>` 不是单词字符，`\b` 会直接挡住重定向分支
+	// （实测漏拦）。这里拆成独立分支，重定向分支用 `>\s*` 前缀。
+	auditHistoryTamperPattern = `(?i)(?:\bhistory\s+-c\b|\bunset\s+HISTFILE\b|>\s*\S*\.(?:bash_history|zsh_history|ash_history)|\bwevtutil\s+(?:cl|clear-log)\b|\bClear-EventLog\b|\bClear-History\b)`
+)
+
+func (d *DB) seedDefaultInterceptRulesV4() error {
+	if v, _, _ := d.GetSetting("intercept_default_rules_v4"); v == "done" {
+		return nil
+	}
+	rules := []struct {
+		name    string
+		pattern string
+		message string
+	}{
+		{
+			name:    "[内置] 无 WHERE 的全表 UPDATE / DELETE",
+			pattern: fullTableMutationPattern,
+			message: "禁止无 WHERE 的全表改删。加 WHERE 限定到本次测试造的那一行，并在语句后立刻回滚事务。",
+		},
+		{
+			name:    "[内置] 删/清历史与审计",
+			pattern: auditHistoryTamperPattern,
+			message: "此路不通：禁止清空历史与审计（毁掉的是你自己的证据链，deny 规则不接受令牌）。要收尾就删你自己刚落盘的证据目录，不要动 shell history / 审计流水。",
+		},
+	}
+	for _, r := range rules {
+		if _, err := d.Exec(`
+INSERT INTO intercept_rules(name, enabled, priority, match_target, match_type, pattern, action, message, timeout_enabled, timeout_seconds, timeout_action)
+SELECT $1, true, 95, 'tool_input', 'regex', $2, 'deny', $3, false, 60, 'deny'
+WHERE NOT EXISTS (SELECT 1 FROM intercept_rules WHERE name = $1)`,
+			r.name, r.pattern, r.message,
+		); err != nil {
+			return fmt.Errorf("rule %q: %w", r.name, err)
+		}
+	}
+	return d.SetSetting("intercept_default_rules_v4", "done")
 }

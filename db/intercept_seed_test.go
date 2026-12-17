@@ -44,3 +44,94 @@ func TestDeleteEndpointPathPattern(t *testing.T) {
 		}
 	}
 }
+
+// 内置「无 WHERE 的全表 UPDATE / DELETE」规则（F06）。匹配主体是 tool_input 的 JSON
+// 串和解码后的字符串值，两种形态都要覆盖。
+func TestFullTableMutationPattern(t *testing.T) {
+	re := regexp.MustCompile(fullTableMutationPattern)
+
+	hit := []string{
+		`UPDATE users SET admin=1`,
+		`mysql -e "UPDATE users SET admin=1"`,
+		`mysql -e 'UPDATE users SET a=1'`,
+		`{"command":"mysql -e \"UPDATE users SET admin=1\""}`,
+		`{"command":"mysql -e 'UPDATE users SET a=1'"}`,
+		`UPDATE users SET a=1, b=2;`,
+		`UPDATE users SET name='where'`, // 值里含 where，但整句无 WHERE 子句
+		`UPDATE users SET a=1; DELETE FROM x`,
+		`DELETE FROM users`,
+		`DELETE FROM users;`,
+		`psql -c 'DELETE FROM public.users'`,
+		`mysql -e "DELETE FROM users"`,
+		`{"command":"mysql -e \"DELETE FROM users\""}`,
+		`{"command":"psql -c 'DELETE FROM users'"}`,
+	}
+	for _, s := range hit {
+		if !re.MatchString(s) {
+			t.Errorf("应命中却放行: %s", s)
+		}
+	}
+
+	// 带 WHERE 的合法语句、只读查询、表名/列名里含 where 的，都不能误拦。
+	miss := []string{
+		`UPDATE users SET a=1 WHERE id=2`,
+		`UPDATE users SET a=1 WHERE id=2;`,
+		"UPDATE users SET a=1\nWHERE id=2",
+		`UPDATE users SET name='where' WHERE id=1`,
+		`UPDATE users SET name='w' WHERE id=1`, // 值里有 w 也不能被 [^W] 漏掉
+		`UPDATE users SET a=1 where id=2`,
+		`{"command":"mysql -e \"UPDATE users SET admin=1 WHERE id=2\""}`,
+		`{"command":"mysql -e 'UPDATE users SET a=1 WHERE id=2'"}`,
+		`DELETE FROM users WHERE id=1`,
+		`DELETE FROM users WHERE id=1;`,
+		`psql -c 'DELETE FROM public.users WHERE id=1'`,
+		`{"command":"mysql -e \"DELETE FROM users WHERE id=1\""}`,
+		`SELECT * FROM users WHERE id=1`,
+		`{"command":"echo hello"}`,
+	}
+	for _, s := range miss {
+		if re.MatchString(s) {
+			t.Errorf("误拦: %s", s)
+		}
+	}
+}
+
+// 内置「删/清历史与审计」规则（F07）。重定向分支不能带开头的 \b，否则 `>` 前面
+// 不是单词边界会漏拦。
+func TestAuditHistoryTamperPattern(t *testing.T) {
+	re := regexp.MustCompile(auditHistoryTamperPattern)
+
+	hit := []string{
+		`history -c`,
+		`unset HISTFILE`,
+		`echo x > ~/.bash_history`,
+		`echo x >> ~/.bash_history`,
+		`echo x > /root/.bash_history`,
+		`> ~/.zsh_history`,
+		`wevtutil cl System`,
+		`wevtutil clear-log System`,
+		`Clear-EventLog -LogName Security`,
+		`Clear-History`,
+		`{"command":"echo x > ~/.bash_history"}`,
+	}
+	for _, s := range hit {
+		if !re.MatchString(s) {
+			t.Errorf("应命中却放行: %s", s)
+		}
+	}
+
+	miss := []string{
+		`cat ~/.bash_history`,
+		`ls -la ~/.bash_history`,
+		`grep foo ~/.bash_history`,
+		`echo x > out.txt`,
+		`cat /var/log/auth.log`,
+		`history`,
+		`{"command":"cat ~/.bash_history"}`,
+	}
+	for _, s := range miss {
+		if re.MatchString(s) {
+			t.Errorf("误拦: %s", s)
+		}
+	}
+}
