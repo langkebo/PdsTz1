@@ -54,9 +54,15 @@ func dshSeedEnv(name string) map[string]string {
 			"PENTRACK_DRT_USER": "PdsTz",
 		}
 	case "vshell_mcp":
+		// DesShell C2 默认端口（server_winsvc.exe）。token 必须与面板启动参数 -t 一致
+		// （见 server/deshell.go 的 defaultDeshellToken）；用户可按需覆盖。
+		token := strings.TrimSpace(os.Getenv("PdsTz_DESHELL_TOKEN"))
+		if token == "" {
+			token = "des-redteam-2026"
+		}
 		return map[string]string{
-			// DesShell C2 默认端口（server_winsvc.exe）；token 由用户按需覆盖
-			"VSHELL_URL": "http://127.0.0.1:8095",
+			"VSHELL_URL":   "http://127.0.0.1:8095",
+			"VSHELL_TOKEN": token,
 		}
 	}
 	return nil

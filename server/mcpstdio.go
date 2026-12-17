@@ -18,6 +18,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"time"
 	"os/exec"
 	"sort"
 	"strings"
@@ -177,7 +178,27 @@ func newStdioMCPClient(ctx context.Context, server, workDir, command string, env
 	}
 	go c.readLoop(stdout)
 	if err := c.initialize(ctx); err != nil {
+		// 诊断：把子进程退出码与 stderr 末尾带进错误，避免只看到 "connection closed"。
+		detail := ""
+		if c.cmd != nil {
+			waitCh := make(chan error, 1)
+			go func() { waitCh <- c.cmd.Wait() }()
+			select {
+			case werr := <-waitCh:
+				if werr != nil {
+					detail = " (process exit: " + werr.Error() + ")"
+				}
+			case <-time.After(2 * time.Second):
+				detail = " (process still running; no initialize reply)"
+			}
+		}
+		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+			detail += " stderr: " + truncateRunes(msg, 400)
+		}
 		_ = c.Close()
+		if detail != "" {
+			return nil, fmt.Errorf("%w%s", err, detail)
+		}
 		return nil, err
 	}
 	return c, nil
