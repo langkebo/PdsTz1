@@ -2482,3 +2482,76 @@ export interface RBACUser {
   last_login?: string;
   created_at: string;
 }
+
+// ── 纪律机制（指纹闸 + 非阻塞硬闸，/api/discipline/*）──
+export interface DisciplineConfig {
+  fpguard_enabled: boolean;
+  fpguard_mode: "deny" | "warn";
+  nonblocking_enabled: boolean;
+  max_job_wait_ms: number;
+  foreground_wall_ms: number;
+  max_inline_chars: number;
+  min_sleep_seconds: number;
+  repeat_window_ms: number;
+  nonblocking_warn_rules: string;
+}
+
+export interface DisciplineLogLine {
+  ts: string;
+  tool: string;
+  rule: string;
+  action: string;
+  note?: string;
+  where?: string;
+}
+
+// ── 覆盖台账（/api/coverage/*，对照 DSH dsh-drt-coverage）──
+export interface CoverageLedgerBreakdown {
+  total: number;
+  tested: number;
+  blocked: number;
+  skipped: number;
+  untested: number;
+  tested_rate: number;
+}
+
+export interface CoverageLedgerSummary {
+  project: string;
+  total: number;
+  tested: number;
+  untested: number;
+  blocked: number;
+  skipped: number;
+  tested_rate: number;
+  by_type: Record<string, CoverageLedgerBreakdown>;
+  by_group: Record<string, CoverageLedgerBreakdown>;
+  tests: number;
+  with_hash: number;
+  unhashed: number;
+  attachments: number;
+  too_large: number;
+  verifiable_rate: number;
+}
+
+export interface CoverageLedgerProject {
+  project: string;
+  total: number;
+  tested: number;
+  untested: number;
+  blocked: number;
+  skipped: number;
+  tested_rate: number;
+  tests: number;
+  with_hash: number;
+}
+
+export interface CoverageLedgerAsset {
+  id: number;
+  project: string;
+  type: string;
+  value: string;
+  group: string;
+  note: string;
+  status: string;
+  tests: number;
+}

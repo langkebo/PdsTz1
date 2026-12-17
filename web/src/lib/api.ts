@@ -37,6 +37,11 @@ import type {
   DSHPort,
   DSHProject,
   DSHStatus,
+  CoverageLedgerAsset,
+  CoverageLedgerProject,
+  CoverageLedgerSummary,
+  DisciplineConfig,
+  DisciplineLogLine,
   DesShellStatus,
   Edge,
   EgressBlacklistRule,
@@ -914,6 +919,39 @@ export const api = {
     URL.revokeObjectURL(objUrl);
   },
 
+  // ---- 覆盖台账（coverage ledger）----
+  coverageOverview: () =>
+    get<{ projects: CoverageLedgerProject[] }>("/coverage/overview").then((r) => arr(r?.projects)),
+  coverageStatus: (project: string) =>
+    get<{ summary: CoverageLedgerSummary }>(`/coverage/status?project=${encodeURIComponent(project)}`),
+  coverageNext: (project: string, limit = 50, includeBlocked = false) =>
+    get<{ assets: CoverageLedgerAsset[]; total: number }>(
+      `/coverage/next?project=${encodeURIComponent(project)}&limit=${limit}${includeBlocked ? "&include_blocked=1" : ""}`,
+    ).then((r) => arr(r?.assets) as CoverageLedgerAsset[]),
+  coverageImport: (project: string, assets: string[], source = "") =>
+    post<{ added: number; dup: number; summary: CoverageLedgerSummary }>("/coverage/import", { project, assets, source }),
+  coverageMark: (project: string, targets: string[], status: string, result = "", evidence = "", note = "") =>
+    post<{ hit: string[]; miss: string[]; summary: CoverageLedgerSummary }>("/coverage/mark", {
+      project,
+      targets,
+      status,
+      result,
+      evidence,
+      note,
+    }),
+  coverageReport: (project: string) =>
+    get<{ project: string; markdown: string }>(`/coverage/report?project=${encodeURIComponent(project)}`).then(
+      (r) => r?.markdown ?? "",
+    ),
+  coverageDelete: (project: string) =>
+    del<{ deleted: number; project: string }>(`/coverage/projects/${encodeURIComponent(project)}`),
+  // ---- 纪律机制（指纹闸 + 非阻塞硬闸）----
+  disciplineConfig: () => get<DisciplineConfig>("/discipline/config"),
+  saveDisciplineConfig: (cfg: DisciplineConfig) => put<DisciplineConfig>("/discipline/config", cfg),
+  disciplineLogs: (kind: "fpguard" | "nonblocking", limit = 100) =>
+    get<{ lines: DisciplineLogLine[]; file?: string }>(`/discipline/logs?kind=${kind}&limit=${limit}`).then(
+      (r) => arr(r?.lines) as DisciplineLogLine[],
+    ),
   // ---- assets ----
   // Server-side paginated: pass limit/offset, get back the page + full match total.
   assets: (type = "", limit = 50, offset = 0, projectId = "") =>

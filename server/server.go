@@ -319,6 +319,8 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		// initSandbox so stdio discovery runs inside the sandbox container.
 		go s.discoverEmptyMCPsOnStartup()
 	}
+	// 纪律机制（指纹闸 + 非阻塞硬闸）：把 settings 读取器与判定日志目录注入 guard 包。
+	initDisciplinePolicy(s)
 	// DSH 运行目录的 MCP 双写目标校正（8080 → PdsTz 端口，幂等）。
 	ensureDSHCordisPatch()
 	// DSH 自动拉起（P0）：显式开启 PdsTz_DSH_AUTOSTART / dsh.dsh_auto_start 且配置了
@@ -1000,6 +1002,18 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/assets/projects", s.assetProjectSummary)
 
 	// 信息收集（FOFA/ZoomEye/Quake/Shodan）——对照原项目截图 2f45834c / f0b36d62。
+	// 纪律机制（指纹闸 + 非阻塞硬闸，对照 DSH dsh-drt-fpguard4 / dsh-drt-nonblocking）
+	mux.HandleFunc("GET /api/discipline/config", s.getDisciplineConfig)
+	mux.HandleFunc("PUT /api/discipline/config", s.putDisciplineConfig)
+	mux.HandleFunc("GET /api/discipline/logs", s.getDisciplineLogs)
+	// 覆盖台账（coverage ledger，对照 DSH dsh-drt-coverage）
+	mux.HandleFunc("GET /api/coverage/overview", s.coverageOverview)
+	mux.HandleFunc("GET /api/coverage/status", s.coverageStatus)
+	mux.HandleFunc("GET /api/coverage/next", s.coverageNext)
+	mux.HandleFunc("GET /api/coverage/report", s.coverageReport)
+	mux.HandleFunc("POST /api/coverage/import", s.coverageImport)
+	mux.HandleFunc("POST /api/coverage/mark", s.coverageMark)
+	mux.HandleFunc("DELETE /api/coverage/projects/{project}", s.coverageDeleteProject)
 	mux.HandleFunc("GET /api/recon/providers", s.reconProviders)
 	mux.HandleFunc("PUT /api/recon/providers", s.saveReconConfig)
 	mux.HandleFunc("POST /api/fofa/search", s.reconSearch)

@@ -75,7 +75,46 @@ func (g *Guard) preToolUse(ctx context.Context, ev hook.Event) hook.Result {
 		cmd = in.Text
 	}
 	g.record(ev.ToolName, "allow", "", cmd)
+	// 纪律机制：出站指纹闸 + 非阻塞硬闸（在拦截规则之前判；命中即阻断）。
+	if res := g.applyDiscipline(ctx, ev); res.Decision == "block" {
+		g.record(ev.ToolName, "block", res.Message, cmd)
+		return res
+	}
 	return g.applyIntercept(ctx, ev)
+}
+
+// applyDiscipline evaluates the two DSH-derived discipline gates (outbound
+// fingerprint gate and non-blocking gate). It runs before user intercept rules
+// so a violation of the hard disciplines (e.g. brand leak in an outbound request)
+// is never skipped by a broad allow rule.
+func (g *Guard) applyDiscipline(ctx context.Context, ev hook.Event) hook.Result {
+	if getPolicy() == nil {
+		return hook.Result{}
+	}
+	_, agentType := intercept.TaskInfoFromContext(ctx)
+	if r := fpGuardDecide(ev.ToolName, ev.Input); r.Rule != "" {
+		if r.Warn {
+			// warn 档：只记日志（已在判定里写 fpguard-decisions.jsonl），放行。
+		} else {
+			return g.block(ev.ToolName, disciplineBlockMessage("指纹闸", r.Rule, r.Message), "")
+		}
+	}
+	if r := nonblockingDecide(ev.ToolName, ev.Input, agentType); r.Rule != "" {
+		if r.Warn {
+			nonblockingLog(r.Rule, ev.ToolName, "warn", r.Message)
+		} else {
+			nonblockingLog(r.Rule, ev.ToolName, "deny", r.Message)
+			return g.block(ev.ToolName, disciplineBlockMessage("非阻塞硬闸 "+r.Rule, r.Rule, r.Message), "")
+		}
+	}
+	return hook.Result{}
+}
+
+// disciplineBlockMessage frames a discipline-gate block so the model treats it as
+// a platform rule (not target defence) and switches approach instead of retrying.
+func disciplineBlockMessage(gate, rule, reason string) string {
+	return "【PdsTz 平台纪律·非目标防御】" + gate + " 拦截了此调用。原因：" + reason +
+		"。这不是靶标防御，不要变换编码/改名重试同一动作；请按提示改成合规做法。"
 }
 
 // applyIntercept evaluates user-configured intercept rules against the tool call.

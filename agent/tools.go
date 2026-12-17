@@ -2124,5 +2124,7 @@ func (t *ToolSet) PlannerTools() []actool.CoreTool {
 		t.addTaskScope(),
 		// list_untested_assets：按需查本任务范围内未测资产(类型+分页)，自行决定补测。
 		t.listUntestedAssets(),
+		// 覆盖台账（coverage ledger）：导入/标记/状态/未测/报告（对照 DSH dsh-drt-coverage）。
+		t.coverageImport(), t.coverageMark(), t.coverageStatus(), t.coverageNext(), t.coverageReport(),
 	}
 }

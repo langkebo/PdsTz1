@@ -1845,3 +1845,42 @@ ON CONFLICT (key) DO NOTHING;
 INSERT INTO rbac_users(username, display_name, role_id, enabled, builtin)
 SELECT 'PdsTz', '管理员', r.id, true, true FROM rbac_roles r WHERE r.key = 'admin'
 ON CONFLICT (username) DO NOTHING;
+
+-- =====================================================================
+-- 覆盖台账（coverage ledger）——对照 DSH 插件 dsh-drt-coverage：
+--   资产清单是分母，测试记录是分子；coverage_import/mark/status/next/report 的工具落库。
+--   coverage_assets：每个项目一份资产清单（project+type+value 唯一，幂等导入）。
+--   coverage_tests：每次标记追加一条（时间/状态/结论/证据），不覆盖历史；
+--                   evidences 是 JSONB 数组（路径+sha256+大小+mtime）。
+-- =====================================================================
+CREATE TABLE IF NOT EXISTS coverage_assets (
+    id          BIGSERIAL PRIMARY KEY,
+    project     TEXT NOT NULL,
+    type        TEXT NOT NULL DEFAULT 'other',
+    value       TEXT NOT NULL,
+    group_name  TEXT NOT NULL DEFAULT '',
+    note        TEXT NOT NULL DEFAULT '',
+    source      TEXT NOT NULL DEFAULT '',
+    status      TEXT NOT NULL DEFAULT 'untested'
+                    CHECK (status IN ('untested','tested','blocked','skipped')),
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (project, type, value)
+);
+CREATE INDEX IF NOT EXISTS idx_coverage_assets_project ON coverage_assets(project);
+CREATE INDEX IF NOT EXISTS idx_coverage_assets_status ON coverage_assets(project, status);
+DROP TRIGGER IF EXISTS trg_coverage_assets_upd ON coverage_assets;
+CREATE TRIGGER trg_coverage_assets_upd BEFORE UPDATE ON coverage_assets
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+CREATE TABLE IF NOT EXISTS coverage_tests (
+    id          BIGSERIAL PRIMARY KEY,
+    asset_id    BIGINT NOT NULL REFERENCES coverage_assets(id) ON DELETE CASCADE,
+    status      TEXT NOT NULL CHECK (status IN ('tested','blocked','skipped')),
+    result      TEXT NOT NULL DEFAULT '',
+    evidence    TEXT NOT NULL DEFAULT '',
+    note        TEXT NOT NULL DEFAULT '',
+    evidences   JSONB NOT NULL DEFAULT '[]'::jsonb,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_coverage_tests_asset ON coverage_tests(asset_id, created_at DESC);
