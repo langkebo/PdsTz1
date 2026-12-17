@@ -1,0 +1,7 @@
+# DSH Desktop 加密技能库集成层 v1
+- id: agent-presets
+  name: '@deepseek-ai/dsh-agent-presets'
+  config:
+    default: dsh-secure
+    includeShippedRoot: true
+    includeUserRoot: true

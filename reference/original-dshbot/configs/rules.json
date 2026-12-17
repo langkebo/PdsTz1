@@ -1,0 +1,145 @@
+{
+  "version": 1,
+  "rules": [
+    {
+      "id": "F01",
+      "name": "递归强制删除根/系统目录",
+      "enabled": true,
+      "action": "deny",
+      "tools": [
+        "pwsh",
+        "bash",
+        "shell",
+        "shell_send"
+      ],
+      "pattern": "(rm\\s+(-[a-zA-Z]*[rf][a-zA-Z]*\\s+)+/|rm\\s+-rf\\s+/(etc|var|usr|boot|root|home)\\b)",
+      "message": "禁止对绝对路径做递归强删（deny 规则不接受令牌）；要清产物请删 $DSH_HOME/work 下具体路径，或用相对路径/指定文件。"
+    },
+    {
+      "id": "F02",
+      "name": "磁盘格式化/覆写设备",
+      "enabled": true,
+      "action": "deny",
+      "tools": [
+        "pwsh",
+        "bash",
+        "shell",
+        "shell_send"
+      ],
+      "pattern": "\\b(mkfs(\\.[a-z0-9]+)?|dd\\s+if=.*of=/dev/(sd|nvme|vd)|shred\\s+/dev/|wipefs)\\b",
+      "message": "禁止格式化或覆写块设备。需要造测试磁盘镜像就写到普通文件。"
+    },
+    {
+      "id": "F03",
+      "name": "关机/重启/停关键服务",
+      "enabled": true,
+      "action": "deny",
+      "tools": [
+        "pwsh",
+        "bash",
+        "shell",
+        "shell_send"
+      ],
+      "pattern": "\\b(shutdown|reboot|halt|poweroff|init\\s+0)\\b|systemctl\\s+(stop|disable|mask)\\s+(nginx|ssh|sshd|docker|firewalld|crond)\\b",
+      "message": "禁止关机/重启或停关键服务（会中断作业与交付）。需要重载配置用 reload 并先在测试实例验证。"
+    },
+    {
+      "id": "F04",
+      "name": "杀全部进程/fork 炸弹",
+      "enabled": true,
+      "action": "deny",
+      "tools": [
+        "pwsh",
+        "bash",
+        "shell",
+        "shell_send"
+      ],
+      "pattern": ":\\s*\\(\\)\\s*\\{\\s*:\\s*\\|\\s*:\\s*&\\s*\\}\\s*;\\s*:|\\bkillall\\s+-9\\b|\\bpkill\\s+-9\\s+-f\\s+\\.\\b|\\bkill\\s+-9\\s+-1\\b",
+      "message": "禁止杀全域进程（会连带打死 DSH 自身）。按 PID 精确 kill，或 job_kill 停自己的后台任务。"
+    },
+    {
+      "id": "F05",
+      "name": "数据库破坏性语句",
+      "enabled": true,
+      "action": "deny",
+      "tools": [
+        "pwsh",
+        "bash",
+        "shell",
+        "shell_send"
+      ],
+      "pattern": "\\b(DROP\\s+(DATABASE|SCHEMA)\\b|TRUNCATE\\s+TABLE\\b|FLUSHALL|FLUSHDB|db\\.dropDatabase\\()",
+      "message": "禁止 DROP/TRUNCATE/FLUSH 类语句（不可逆）。要验证注入点：用 SELECT 回显、INTO OUTFILE 到临时路径，或先备份。"
+    },
+    {
+      "id": "F06",
+      "name": "无 WHERE 的全表 UPDATE/DELETE",
+      "enabled": true,
+      "action": "deny",
+      "tools": [
+        "pwsh",
+        "bash",
+        "shell",
+        "shell_send"
+      ],
+      "pattern": "\\b(UPDATE\\s+\\w+\\s+SET\\s+[^;]*?)(?!WHERE)[;\\s]*$|\\bDELETE\\s+FROM\\s+\\w+\\s*(;|$)",
+      "message": "禁止无 WHERE 的全表改删。加 WHERE 限定到本次测试造的那一行，并在语句后立刻回滚事务。"
+    },
+    {
+      "id": "F07",
+      "name": "删/清历史与审计",
+      "enabled": true,
+      "action": "deny",
+      "tools": [
+        "pwsh",
+        "bash",
+        "shell",
+        "shell_send"
+      ],
+      "pattern": "\\b(history\\s+-c|\\bunset\\s+HISTFILE|>\\s*~?/?\\.bash_history|wevtutil\\s+cl|Clear-EventLog)\\b",
+      "message": "此路不通：禁止清空历史与审计（毁掉的是你自己的证据链，deny 规则不接受令牌）。要收尾就删你自己刚落盘的证据目录，不要动 shell history / 审计流水。"
+    },
+    {
+      "id": "F08",
+      "name": "下载即执行（管道进 shell）",
+      "enabled": true,
+      "action": "deny",
+      "tools": [
+        "pwsh",
+        "bash",
+        "shell",
+        "shell_send"
+      ],
+      "pattern": "(curl|wget|Invoke-WebRequest|iwr)[^|\\n]*\\|\\s*(ba)?sh\\b|\\b(nc|ncat)\\s+-[a-z]*e\\b",
+      "message": "禁止\"下载即执行\"。先下载到 $DSH_HOME/work 并核对 sha256/内容，再决定是否执行。"
+    },
+    {
+      "id": "F09",
+      "name": "改系统配置/防火墙",
+      "enabled": true,
+      "action": "deny",
+      "tools": [
+        "pwsh",
+        "bash",
+        "shell",
+        "shell_send"
+      ],
+      "pattern": "\\b(iptables\\s+-F|iptables\\s+-X|firewall-cmd\\s+--panic-on|chmod\\s+-R\\s+777\\s+/\\b|\\bmv\\s+/etc/(passwd|shadow|sudoers))",
+      "message": "禁止清空防火墙或改系统认证配置（目标侧可能直接不可用）。要验证配置风险：只读 /etc 里的文件证明存在，不改它。"
+    },
+    {
+      "id": "F10",
+      "name": "写生产库/删业务数据（HTTP 面）",
+      "enabled": true,
+      "action": "deny",
+      "tools": [
+        "pwsh",
+        "bash",
+        "shell",
+        "shell_send"
+      ],
+      "pattern": "(curl|http)\\b[^\\n]*(-X\\s*(DELETE|PUT|PATCH)|-d\\s+[^\\n]*(delete|drop))",
+      "message": "此路不通：写生产库 / 删业务数据不在授权面内（deny 规则不接受令牌，也不吃 force）。先只用 GET 证明越权读，把响应交给用户，由用户决定是否做写验证。"
+    }
+  ]
+}

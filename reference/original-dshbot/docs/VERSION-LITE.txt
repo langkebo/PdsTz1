@@ -1,0 +1,8 @@
+Desbot 精简版 (LITE)
+生成时间: 2026-11-19
+基线    : DRT-DSH 0.2.1-rc.2 (app.asar 37554CD7…)
+内容    : DSH 本体 + Desbot(ds-bot) + 团队预设(7 Bot / 群"渗透测试" / 3 skills)
+不含    : DRT 平台 / DesShell C2 / DRT 控制台·台账·代理·指纹闸 / 渗透预设 / 会话历史 / 凭据
+启动    : 双击 start-dsh.bat（首次运行自动装入预设团队，不覆盖已有团队）
+必做    : 设置 -> 模型，填自己的 API Key 并给每个 Bot 选模型
+说明    : 见 README-LITE.md

@@ -1,0 +1,72 @@
+# Keep the stock directory-picker (auto) row active: the native backend
+# serves ctx.directoryPicker, so host-side consumers (host.pickDirectory,
+# plugins reading the seam) work unmodified. The client surface keeps its
+# Electron-dialog bridge via the client-ui patch in patches/.
+
+# Disable the stock single-slot occupant before mounting Desktop's equivalent;
+# two occupants cannot share either brand seat. The Desktop plugin preserves
+# the stock conversation mark. The phone remains in the settings row because
+# the public footer-action slot is a separate row. Window chrome geometry
+# remains a native-shell concern.
+- id: ui-brand-official
+  disabled: true
+
+- insert:
+    - id: dsh-desktop-client-ui
+      name: dsh-desktop-client-ui
+
+    # DSH Desktop owns the fixed-target dsh-market installer and its lightweight
+    # settings entry. After dshmarket is installed and Harness restarts, the
+    # community plugin replaces the placeholder with its complete market UI.
+    - id: dsh-desktop-market-installer
+      name: dsh-desktop-market-installer
+
+    # DSH PPT owns one direct PPTD workflow and one standard Composer client.
+    # The package contains no Tencent editor runtime or SlideP route.
+    - id: dsh-ppt-composer
+      name: 'dsh-ppt-composer'
+      config:
+        root: !!js dshHomePath('kimi-ppt')
+
+# dsh-market normally offers to restart its own Node process after mutations.
+# The desktop shell has the real lifecycle authority, so keep that behavior off
+# whenever the optional plugin is present in the composed profile.
+- id: dsh-market
+  inject: [desktopProfiles]
+  config:
+    profile: web
+    allowRestart: false
+
+# Harness creates the full Cordis HMR service after boot when no `hmr` service
+# exists, and that service throws without Node's internal module loader 鈥?# which a packaged Electron app cannot provide, so every signed macOS launch
+# failed profile boot at that step. This row supplies the config-watching
+# subset `watchUserPatches` actually needs; where the internals are reachable
+# it stands aside and the real service loads unchanged.
+- insert:
+    - id: dsh-desktop-hmr-fallback
+      name: dsh-desktop-hmr-fallback
+
+# Preset package export and import. These two routes lived in a patch on
+# dsh-host-apiproxy until 0.1.2-alpha.1 deleted that package; upstream ships no
+# preset transfer of its own, so the capability moved into a desktop plugin
+# that registers on the Connection fetch-route seam instead.
+- insert:
+    - id: dsh-desktop-preset-transfer
+      name: dsh-desktop-preset-transfer
+
+    # DRT 渗透控制台：注册一个 conversation.view（与 chat / trajectory 并列），
+    # 视图内以 iframe 装载编进包的 DRT 前端。默认视图仍是 chat（双击进对话）。
+    - id: dsh-desktop-drt-panel
+      name: dsh-desktop-drt-panel
+
+# 鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺?# 鍔犲瘑鎶€鑳藉簱锛坴ault锛夆€斺€?瑁呴厤琛屽湪 packages/dsh-desktop-vault-fs/cordis.patch.yml
+# 鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺?#
+# 杩欓噷**鏁呮剰涓嶅啓 vault 琛?*锛屽師鍥狅紙婧愮爜瀹炴祴锛夛細
+#
+#   1. profile 鐨?bundle 琛ヤ竵鎸?`dsh.profile.bundles` 椤哄簭缁勫悎
+#      锛坧rofile-boot:196 composeEntries([bundlePatches, profile.patches, homePatches, overlays])锛夈€?#      鏈寘鐨?package.json 甯?`dsh.bundle.patch`锛宒esktop 鐨?healProfileBundles()
+#      锛坧rofile-consistency.ts:165锛変細鑷姩鎶婂畠鍔犺繘 bundles 鈥斺€?鍗囩骇 Desktop 鏃舵棤闇€鏀硅繖涓枃浠躲€?#
+#   2. 鑻ュ湪杩欓噷涔熸彃涓€浠?vault 琛岋紝浼氫笌 bundle 琛ヤ竵閲岀殑鍚?id 琛屽啿绐侊細
+#      loader 鎸?id 鍘婚噸锛岄噸鍚嶇洿鎺ユ姤
+#      "duplicate loader entry id: vault-fs" 骞惰鏁翠釜鎻掍欢鏍戝姞杞藉け璐ワ紙宸插疄娴嬶級銆?#
+#   3. 鎶€鑳藉彂鐜拌锛坰kill-filesystem / tool-skill锛夊湪 preset 骞抽潰 鈥斺€?#      瑙?desktop-vault/README 涓?preset 渚ц鏄庛€?
