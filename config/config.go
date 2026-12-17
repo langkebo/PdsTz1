@@ -24,10 +24,23 @@ type Database struct {
 	SSLMode  string `json:"sslmode"`
 }
 
+// DSH 是 DSH 内核（DeepSeek Harness，原 DesBot 的「脑」）的接入配置。
+// DSH 是独立进程（Electron/Node，默认 :43110），ARTEX 后端通过它做 AI 决策与
+// 工具执行；两者松耦合：HTTP iframe 桥接 + MCP 工具 + 数据双写。
+type DSH struct {
+	// Home 是 DSH 运行目录（含 dsh-home/ 与 DesRedTeam.exe）。为空表示未接入。
+	Home string `json:"dsh_home"`
+	// Port 是 DSH Web 端口，默认 43110。
+	Port int `json:"dsh_port"`
+	// Exe 是 DSH 可执行文件名（相对 Home），默认 DesRedTeam.exe。
+	Exe string `json:"dsh_exe"`
+}
+
 // Config is the on-disk config file shape.
 type Config struct {
 	Database Database `json:"database"`
 	SkillDir string   `json:"skill_dir"`
+	DSH      DSH      `json:"dsh"`
 }
 
 // BaseDir is the directory that anchors all runtime artifacts (config.json and
@@ -124,6 +137,45 @@ func SkillDir() string {
 	}
 	_ = os.MkdirAll(d, 0o755)
 	return d
+}
+
+// DSHHome 返回 DSH 运行目录（DSH 内核 = DeepSeek Harness，原 DesBot 的「脑」）：
+//
+//	env PdsTz_DSH_HOME > config file (dsh.dsh_home) > "" (未接入)
+//
+// 空串表示未配置 DSH 内核，后端照常运行（DSH 是可选增强，不阻塞主链路）。
+func DSHHome() string {
+	if v := strings.TrimSpace(os.Getenv("PdsTz_DSH_HOME")); v != "" {
+		return v
+	}
+	if v := strings.TrimSpace(Load().DSH.Home); v != "" {
+		return v
+	}
+	return ""
+}
+
+// DSHPort 返回 DSH Web 端口（默认 43110）。
+func DSHPort() int {
+	if v := strings.TrimSpace(os.Getenv("PdsTz_DSH_PORT")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			return n
+		}
+	}
+	if n := Load().DSH.Port; n > 0 {
+		return n
+	}
+	return 43110
+}
+
+// DSHExe 返回 DSH 可执行文件名（相对 DSHHome，默认 DesRedTeam.exe）。
+func DSHExe() string {
+	if v := strings.TrimSpace(os.Getenv("PdsTz_DSH_EXE")); v != "" {
+		return v
+	}
+	if v := strings.TrimSpace(Load().DSH.Exe); v != "" {
+		return v
+	}
+	return "DesRedTeam.exe"
 }
 
 // PostgresDSN resolves the connection string with precedence:

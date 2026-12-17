@@ -280,6 +280,11 @@ ON CONFLICT (name) DO NOTHING`,
 	// NOTE: the placeholder ScopeSentry data-source MCP (empty URL + empty X-API-Key,
 	// disabled) is seeded directly in schema.sql §F so a raw `psql < schema.sql` init
 	// also gets it. schema.sql is Exec'd on every startup, so it stays idempotent.
+	// DSH 能力面（workflow-pipeline / pentrack）的 stdio MCP：仅缺失时插入，
+	// 默认 disabled，由用户在「系统 → MCP」页启用。
+	if err := d.seedDSHMcpServers(); err != nil {
+		return fmt.Errorf("seed dsh mcp: %w", err)
+	}
 	if err := d.seedBuiltinSkillVisibility(); err != nil {
 		return fmt.Errorf("seed skill visibility: %w", err)
 	}

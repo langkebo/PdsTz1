@@ -1,6 +1,7 @@
 ---
 name: pentrack-drt-dualwrite
 description: "平台上看不到落库数据、或怀疑双写没生效时用:pentrack → DesRedTeam 双写钩子机制、平台 API 字段坑、历史补同步脚本。"
+mcps: pentrack
 ---
 
 # pentrack → DesRedTeam 平台双写落库 (纯转发模式核心参考)

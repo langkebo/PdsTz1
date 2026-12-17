@@ -4,12 +4,14 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
 
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/langkebo/PdsTz1/config"
 	"github.com/langkebo/PdsTz1/db"
 	"github.com/langkebo/PdsTz1/internal/sandbox"
 	"github.com/langkebo/PdsTz1/mcphttp"
@@ -32,7 +34,17 @@ var lookPath = exec.LookPath
 // falling back to `npx`, inject `-y` so it never blocks waiting for consent.
 func resolveStdioMCPCommand(command string, args []string) (string, []string) {
 	out := append([]string(nil), args...)
-	if filepath.Base(strings.TrimSpace(command)) != "npx" {
+	base := strings.TrimSpace(command)
+	// DSH 整合：`python` / `python3` 解析为实际解释器；args 里的仓库相对脚本路径
+	// 解析为绝对路径（相对 config.BaseDir()），这样 mcp_servers 里只需存相对路径。
+	if b := filepath.Base(base); b == "python" || b == "python3" {
+		if p, err := lookPath(b); err == nil && strings.TrimSpace(p) != "" {
+			command = p
+		}
+		out = resolveRelativeArgs(out)
+		return command, out
+	}
+	if filepath.Base(base) != "npx" {
 		return command, out
 	}
 	pkgIdx := -1
@@ -161,4 +173,29 @@ func (s *Server) discoverEmptyMCPsOnStartup() {
 		}
 		cancel()
 	}
+}
+
+// resolveRelativeArgs 把 args 里指向仓库相对路径的项（以 mcp-servers/ 开头或相对
+// 文件存在）解析为绝对路径（相对 config.BaseDir()）。用于 DSH 侧 MCP server
+// （workflow-pipeline / pentrack）的脚本路径。非路径项原样保留。
+func resolveRelativeArgs(args []string) []string {
+	base := config.BaseDir()
+	out := make([]string, 0, len(args))
+	for _, a := range args {
+		if a == "" || strings.HasPrefix(a, "-") {
+			out = append(out, a)
+			continue
+		}
+		if filepath.IsAbs(a) {
+			out = append(out, a)
+			continue
+		}
+		cand := filepath.Join(base, a)
+		if _, err := os.Stat(cand); err == nil {
+			out = append(out, cand)
+			continue
+		}
+		out = append(out, a)
+	}
+	return out
 }

@@ -64,3 +64,6 @@ Thumbs.db
 
 # Windows 本地构建产物（pdstz.exe）
 /pdstz.exe
+
+# 本地截图/临时产物（用户或工具生成）
+/截图/

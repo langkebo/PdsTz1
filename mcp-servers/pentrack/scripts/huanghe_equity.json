@@ -1,0 +1,253 @@
+{
+ "root": "宁夏黄河农村商业银行",
+ "source": "xiaolanben",
+ "companies": [
+  {
+   "cid": "yellowriver_bank",
+   "name": "宁夏黄河农村商业银行",
+   "ratio": 100,
+   "children": [
+    {
+     "cid": "hl3122dc8eca03c4d7afa7e25d"
+    },
+    {
+     "cid": "hl77fb3844beead86b2f86ddec"
+    },
+    {
+     "cid": "hlb09c1682153f4339bf60433c"
+    },
+    {
+     "cid": "hl6dd546b60626c8a18f73f340"
+    },
+    {
+     "cid": "hl89fd1d931c68014b8faac45d"
+    },
+    {
+     "cid": "hl226ac9e4cc263b12efd6ec37"
+    },
+    {
+     "cid": "hl951297e9bd039bb1e36e18be"
+    },
+    {
+     "cid": "hl24706ecb5071aacfde239068"
+    },
+    {
+     "cid": "hl14aa0018689cd0104cccc448"
+    },
+    {
+     "cid": "hl57e4df2edc86f2b4bf4a9fd3"
+    },
+    {
+     "cid": "hld86cd02fc8264e5b32bb5bff"
+    },
+    {
+     "cid": "hl9769637bf4f4e335fda0eaac"
+    },
+    {
+     "cid": "hlb0713c1b8ac6b5a05720536d"
+    },
+    {
+     "cid": "hl53b64cb1dcabd14db0361a32"
+    },
+    {
+     "cid": "hla2eecbafb6f340b2f1edc847"
+    },
+    {
+     "cid": "hl7c213aae995927aa282f5df6"
+    },
+    {
+     "cid": "hl6f8f4b970835519b6977f220"
+    },
+    {
+     "cid": "hla4ea476449550a5b3f22f031"
+    },
+    {
+     "cid": "hl84256fd0e20c9faa1bfdcbbf"
+    },
+    {
+     "cid": "hl424f8eda9bf7762359eeebdb"
+    },
+    {
+     "cid": "hldc9b6afc5f834ac7cd2d8025"
+    },
+    {
+     "cid": "hlcad8494f8d640d0f0f0e0fc1"
+    },
+    {
+     "cid": "hl4d2f3b59ee97ee3b05ee7737"
+    },
+    {
+     "cid": "hlb176c481291a298d7ba02375"
+    }
+   ]
+  },
+  {
+   "cid": "hl3122dc8eca03c4d7afa7e25d",
+   "name": "宁夏永宁农商行",
+   "ratio": 100,
+   "note": "全资",
+   "children": []
+  },
+  {
+   "cid": "hl77fb3844beead86b2f86ddec",
+   "name": "宁夏固原农商行",
+   "ratio": 100,
+   "note": "全资",
+   "children": []
+  },
+  {
+   "cid": "hlb09c1682153f4339bf60433c",
+   "name": "宁夏中宁农商行",
+   "ratio": 100,
+   "note": "全资",
+   "children": []
+  },
+  {
+   "cid": "hl6dd546b60626c8a18f73f340",
+   "name": "宁夏灵武农商行",
+   "ratio": 79.33,
+   "note": "控股",
+   "children": []
+  },
+  {
+   "cid": "hl89fd1d931c68014b8faac45d",
+   "name": "宁夏隆德农商行",
+   "ratio": 74.72,
+   "note": "控股",
+   "children": []
+  },
+  {
+   "cid": "hl226ac9e4cc263b12efd6ec37",
+   "name": "宁夏西吉农商行",
+   "ratio": 66.66,
+   "note": "控股",
+   "children": []
+  },
+  {
+   "cid": "hl951297e9bd039bb1e36e18be",
+   "name": "宁夏贺兰农商行",
+   "ratio": 59.27,
+   "note": "控股",
+   "children": []
+  },
+  {
+   "cid": "hl24706ecb5071aacfde239068",
+   "name": "宁夏平罗农商行",
+   "ratio": 55.88,
+   "note": "控股",
+   "children": []
+  },
+  {
+   "cid": "hl14aa0018689cd0104cccc448",
+   "name": "宁夏同心农商行",
+   "ratio": 47.87,
+   "note": "参股",
+   "children": []
+  },
+  {
+   "cid": "hl57e4df2edc86f2b4bf4a9fd3",
+   "name": "宁夏彭阳农商行",
+   "ratio": 45.19,
+   "note": "参股",
+   "children": []
+  },
+  {
+   "cid": "hld86cd02fc8264e5b32bb5bff",
+   "name": "宁夏红寺堡农商行",
+   "ratio": 42.76,
+   "note": "参股",
+   "children": []
+  },
+  {
+   "cid": "hl9769637bf4f4e335fda0eaac",
+   "name": "乌海海勃湾黄河村镇银行",
+   "ratio": 36.8,
+   "note": "跨省村镇银行",
+   "children": []
+  },
+  {
+   "cid": "hlb0713c1b8ac6b5a05720536d",
+   "name": "平罗沙湖村镇银行",
+   "ratio": 36.5,
+   "note": "村镇银行",
+   "children": []
+  },
+  {
+   "cid": "hl53b64cb1dcabd14db0361a32",
+   "name": "宁夏青铜峡农商行",
+   "ratio": 27.29,
+   "note": "参股",
+   "children": []
+  },
+  {
+   "cid": "hla2eecbafb6f340b2f1edc847",
+   "name": "宁夏盐池农商行",
+   "ratio": 20.15,
+   "note": "参股",
+   "children": []
+  },
+  {
+   "cid": "hl7c213aae995927aa282f5df6",
+   "name": "巴彦淖尔临河黄河村镇银行",
+   "ratio": 20.0,
+   "note": "跨省村镇银行",
+   "children": []
+  },
+  {
+   "cid": "hl6f8f4b970835519b6977f220",
+   "name": "宁夏泾源农商行",
+   "ratio": 19.98,
+   "note": "参股",
+   "children": []
+  },
+  {
+   "cid": "hla4ea476449550a5b3f22f031",
+   "name": "宁夏石嘴山农商行",
+   "ratio": 19.83,
+   "note": "参股",
+   "children": []
+  },
+  {
+   "cid": "hl84256fd0e20c9faa1bfdcbbf",
+   "name": "宁夏惠农农商行",
+   "ratio": 19.79,
+   "note": "参股",
+   "children": []
+  },
+  {
+   "cid": "hl424f8eda9bf7762359eeebdb",
+   "name": "宁夏吴忠农商行",
+   "ratio": 15.66,
+   "note": "参股",
+   "children": []
+  },
+  {
+   "cid": "hldc9b6afc5f834ac7cd2d8025",
+   "name": "三亚马兰花假日饭店",
+   "ratio": 6.43,
+   "note": "酒店物业",
+   "children": []
+  },
+  {
+   "cid": "hlcad8494f8d640d0f0f0e0fc1",
+   "name": "农信银资金清算中心",
+   "ratio": 0.96,
+   "note": "金融基础设施",
+   "children": []
+  },
+  {
+   "cid": "hl4d2f3b59ee97ee3b05ee7737",
+   "name": "无锡信安一号投资合伙企业",
+   "ratio": 0.25,
+   "note": "中信私募财务投资",
+   "children": []
+  },
+  {
+   "cid": "hlb176c481291a298d7ba02375",
+   "name": "宁夏海原农商行",
+   "ratio": null,
+   "note": "持股比例未披露",
+   "children": []
+  }
+ ]
+}

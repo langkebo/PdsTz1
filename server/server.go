@@ -51,8 +51,9 @@ type Server struct {
 	lastCPUUse uint64
 	lastCPUAt  time.Time
 
-	skillDir  string // root directory for skill subdirectories
-	jwtKey    []byte // HS256 signing key loaded from / generated into dataDir/jwt.key
+	skillDir  string     // root directory for skill subdirectories
+	jwtKey    []byte     // HS256 signing key loaded from / generated into dataDir/jwt.key
+	dsh       *dshBridge // DSH 内核桥（「ARTEX 后端 + DSH」整合；可为 nil 表示未启用）
 	basicAuth basicAuthGate
 
 	// mcpStoreOverride replaces the PostgreSQL-backed MCP server store in tests.
@@ -187,6 +188,8 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		profChatAgents: map[int64]*agent.ChatAgent{},
 		provByProfile:  map[int64]*provEntry{}, llmHealth: newLLMHealthRegistry(m.pg),
 		taskAgents: map[string]*taskAgentBundle{}, archiveWake: make(chan struct{}, 1), credentialWake: make(chan struct{}, 1)}
+	// DSH 内核桥（可选增强：配置了 PdsTz_DSH_HOME / dsh.dsh_home 才有意义）。
+	s.dsh = newDSHBridge(dataDir)
 	m.SetTaskControlMutex(&s.concMu)
 	s.initSideQuestions()
 	if m.pg != nil {
@@ -833,6 +836,12 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /api/health", s.health)
 	mux.HandleFunc("GET /api/version", s.version)
+
+	// DSH 内核桥（「ARTEX 后端 + DSH」整合的结合点 1：界面互嵌 + 状态桥）
+	mux.HandleFunc("GET /api/dsh/status", s.getDSHStatus)
+	mux.HandleFunc("POST /api/dsh/start", s.postDSHStart)
+	mux.HandleFunc("POST /api/dsh/stop", s.postDSHStop)
+	mux.HandleFunc("GET /api/dsh/port", s.getDSHPort)
 	mux.HandleFunc("GET /api/stats", s.stats)
 	mux.HandleFunc("GET /api/system/metrics", s.systemMetrics)
 	mux.HandleFunc("GET /api/logs", s.getLogs)
@@ -1230,6 +1239,9 @@ func (s *Server) Handler() http.Handler {
 	api := cors(s.requireAuth(mux))
 	root := http.NewServeMux()
 	root.Handle("/api/", api)
+	// 静态桥接文件：/static/dsh-port.json（与原 DRT 前端 dsh-bridge.js 的约定一致，
+	// 前端读它拿 DSH 带 token 地址）。由后端从 dataDir/dsh-port.json 提供。
+	root.HandleFunc("GET /static/dsh-port.json", s.serveDSHPortFile)
 	root.Handle("/", s.webuiHandler())
 	// /mcp sits outside the Basic Auth gate on purpose: an external MCP client has
 	// one Authorization header and it carries the access token, so it could never
