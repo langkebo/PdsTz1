@@ -61,3 +61,6 @@ Thumbs.db
 /bench/
 /Dockerfile.bench
 /Dockerfile.bench.v2
+
+# Windows 本地构建产物（pdstz.exe）
+/pdstz.exe
