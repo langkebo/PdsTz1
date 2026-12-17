@@ -359,7 +359,7 @@ export default function MCPPage() {
 
   const [enablingDsh, setEnablingDsh] = React.useState(false);
   // DSH 整合的 3 个预置 MCP（种子来自 db/dsh_seed.go）：一键启用 + 刷新工具发现。
-  const DSH_MCP_NAMES = ["workflow-pipeline", "pentrack", "vshell_mcp"];
+  const DSH_MCP_NAMES = ["workflow-pipeline", "pentrack", "platform-vuln", "vshell_mcp"];
   const dshMcps = servers.filter((s) => DSH_MCP_NAMES.includes(s.name));
   async function enableAllDshMcps() {
     setEnablingDsh(true);
