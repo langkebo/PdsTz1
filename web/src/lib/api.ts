@@ -60,6 +60,10 @@ import type {
   FindingsPage,
   FindingTraffic,
   FindingTrafficDetail,
+  ReconProvider,
+  ReconSearchResult,
+  RBACRole,
+  RBACUser,
   IntelligencePage,
   IntentAsset,
   InterceptApprovalFilter,
@@ -399,6 +403,7 @@ function findingFilterParams(q: Omit<FindingQuery, "page" | "pageSize">): URLSea
   if (q.from) p.set("from", q.from);
   if (q.to) p.set("to", q.to);
   if (q.assetScope) p.set("asset_scope", q.assetScope);
+  if (q.project) p.set("project_id", q.project);
   return p;
 }
 
@@ -474,6 +479,16 @@ export const api = {
   updateProject: (id: string, body: { name?: string; description?: string; scope_json?: string }) =>
     put<{ ok: boolean; id: string }>(`/projects/${encodeURIComponent(id)}`, body),
   deleteProject: (id: string) => del<{ ok: boolean; id: string }>(`/projects/${encodeURIComponent(id)}`),
+  // 项目事实图（节点 + 边）——股权穿透页用
+  factGraph: (id: string) =>
+    get<{
+      nodes: { fact_key: string; category: string; summary: string; label?: string }[];
+      edges: { source: string; target: string; type?: string; edge_type?: string; confidence?: string }[];
+    }>(`/projects/${encodeURIComponent(id)}/fact-graph`),
+  projectFacts: (id: string) =>
+    get<{ id: string; project_id: string; fact_key: string; category: string; summary: string; body: string; confidence: string }[]>(
+      `/projects/${encodeURIComponent(id)}/facts`,
+    ).then((r) => arr(r)),
 
   // ---- 一键备份 / 恢复 ----
   backupStatus: () => get<BackupStatus>("/system/backup/status"),
@@ -913,6 +928,46 @@ export const api = {
       `/assets/counts${taskId ? `?task_id=${encodeURIComponent(taskId)}` : projectId ? `?project_id=${encodeURIComponent(projectId)}` : ""}`,
     ),
   // 「资产按项目汇总」视图（汇总版）：所有项目的资产数/方向数/按类型分布。
+  // ---- 平台权限（RBAC）----
+  rbacSummary: () => get<{ users: number; roles: number; grants: number }>("/rbac/summary"),
+  rbacUsers: () => get<{ users: RBACUser[] }>("/rbac/users").then((r) => arr(r.users)),
+  rbacCreateUser: (body: { username: string; display_name?: string; role_key?: string }) =>
+    post<{ id: number; username: string }>("/rbac/users", body),
+  rbacUpdateUser: (id: number, body: { display_name?: string; role_key?: string; enabled?: boolean }) =>
+    http<{ ok: boolean }>(`/rbac/users/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  rbacDeleteUser: (id: number) => del<{ ok: boolean }>(`/rbac/users/${id}`),
+  rbacRoles: () => get<{ roles: RBACRole[] }>("/rbac/roles").then((r) => arr(r.roles)),
+  rbacCreateRole: (body: {
+    key: string;
+    name: string;
+    description?: string;
+    resource_scope?: "all" | "scoped";
+    permissions?: string[];
+  }) => post<{ id: number; key: string }>("/rbac/roles", body),
+  rbacUpdateRole: (
+    id: number,
+    body: { name?: string; description?: string; resource_scope?: "all" | "scoped"; permissions?: string[] },
+  ) => http<{ ok: boolean }>(`/rbac/roles/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  rbacDeleteRole: (id: number) => del<{ ok: boolean }>(`/rbac/roles/${id}`),
+
+  // ---- 信息收集（FOFA/ZoomEye/Quake/Shodan）----
+  reconProviders: () =>
+    get<{ providers: ReconProvider[] }>("/recon/providers").then((r) => arr(r.providers)),
+  saveReconProviders: (providers: { provider: string; base_url?: string; api_key?: string }[]) =>
+    put<{ providers: ReconProvider[] }>("/recon/providers", { providers }).then((r) => arr(r.providers)),
+  reconSearch: (req: { provider: string; query: string; size?: number; page?: number; fields?: string; full?: boolean }) =>
+    post<ReconSearchResult>("/fofa/search", req),
+  reconParse: (provider: string, text: string) =>
+    post<{ provider: string; query: string; explanation: string; warnings: string[] }>("/fofa/parse", {
+      provider,
+      text,
+    }),
+  reconImport: (projectId: string, source: string, assets: { target: string; host?: string; domain?: string; ip?: string; port?: number }[]) =>
+    post<{ created: number; skipped: number; updated: number }>("/recon/import", {
+      project_id: projectId,
+      source,
+      assets,
+    }),
   assetProjectSummary: () =>
     get<{
       projects: { project_id: number; project_name: string; total: number; by_type: Record<string, number>; last_seen?: string; directions: number }[];

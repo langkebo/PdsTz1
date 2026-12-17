@@ -1798,3 +1798,50 @@ CREATE TABLE IF NOT EXISTS dsh_project_assets (
     PRIMARY KEY (project_id, asset_id)
 );
 CREATE INDEX IF NOT EXISTS idx_dsh_project_assets_asset ON dsh_project_assets(asset_id);
+
+-- =====================================================================
+-- 平台权限（RBAC）——对照原项目截图 e81fcabf「平台权限」：
+--   用户（账号 + 启用状态 + 角色） / 角色（权限点集合 + 资源范围）。
+--   内置 admin 账号（用户名固定 PdsTz）与 3 个预置角色（管理员/操作员/审计员）。
+--   单管理员模式下 RBAC 为可选能力：登录仍以 settings.auth.password_hash 为准，
+--   这里的 users 仅承载多账号/角色展示与权限点（admin 永远保留全权限）。
+-- =====================================================================
+CREATE TABLE IF NOT EXISTS rbac_roles (
+    id          BIGSERIAL PRIMARY KEY,
+    key         TEXT NOT NULL UNIQUE,
+    name        TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    -- all = 全部资源；scoped = 仅授权资源（指定资源）；权限点 JSON 数组
+    resource_scope TEXT NOT NULL DEFAULT 'all' CHECK (resource_scope IN ('all','scoped')),
+    permissions JSONB NOT NULL DEFAULT '[]',
+    builtin     BOOLEAN NOT NULL DEFAULT false,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS rbac_users (
+    id          BIGSERIAL PRIMARY KEY,
+    username    TEXT NOT NULL UNIQUE,
+    display_name TEXT NOT NULL DEFAULT '',
+    role_id     BIGINT REFERENCES rbac_roles(id) ON DELETE SET NULL,
+    enabled     BOOLEAN NOT NULL DEFAULT true,
+    builtin     BOOLEAN NOT NULL DEFAULT false,
+    last_login  TIMESTAMPTZ,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_rbac_users_role ON rbac_users(role_id);
+
+-- 内置角色与管理员账号（幂等；已存在不覆盖用户修改）。
+INSERT INTO rbac_roles(key, name, description, resource_scope, permissions, builtin) VALUES
+  ('admin', '管理员', '全局管理权限，可访问平台内全部数据与配置。', 'all',
+   '["*"]'::jsonb, true),
+  ('operator', '操作员', '可执行日常安全工作流，不能管理账号与核心配置。', 'scoped',
+   '["task:read","task:write","asset:read","asset:write","finding:read","finding:write","recon:read","recon:write","chat:use","project:read","project:write"]'::jsonb, true),
+  ('auditor', '审计员', '只读查看审计、监控与资产。', 'all',
+   '["task:read","asset:read","finding:read","audit:read","logs:read","recon:read","project:read"]'::jsonb, true)
+ON CONFLICT (key) DO NOTHING;
+
+INSERT INTO rbac_users(username, display_name, role_id, enabled, builtin)
+SELECT 'PdsTz', '管理员', r.id, true, true FROM rbac_roles r WHERE r.key = 'admin'
+ON CONFLICT (username) DO NOTHING;

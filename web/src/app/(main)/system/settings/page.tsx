@@ -29,6 +29,7 @@ import { BasicAuthCard } from "./_components/basic-auth-card";
 import { ChangePasswordCard } from "./_components/change-password-card";
 import { ChatPreferencesCard } from "./_components/chat-preferences-card";
 import { McpServerCard } from "./_components/mcp-server-card";
+import { ReconSourcesCard } from "./_components/recon-card";
 import { PythonInterpreterCard, WebSearchCard, WorkersCard } from "./_components/runtime-tools-cards";
 import { SandboxCard } from "./_components/sandbox-card";
 import { BrowserSecurityCard, ProxyShortcutCard, TrafficRecordingCard } from "./_components/traffic-security-cards";
@@ -256,6 +257,12 @@ export default function SystemSettingsPage() {
       category: "security",
       keywordKeys: ["settings.keywords.mcpServer"],
       render: () => <McpServerCard />,
+    },
+    {
+      id: "recon",
+      category: "runtime",
+      keywordKeys: ["settings.keywords.recon"],
+      render: () => <ReconSourcesCard />,
     },
     {
       id: "sandbox",

@@ -875,6 +875,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/projects/{id}/facts", s.dshUpsertFact)
 	mux.HandleFunc("PUT /api/projects/{id}/facts/{fid}", s.dshUpdateFact)
 	mux.HandleFunc("GET /api/projects/{id}/fact-edges", s.dshListFactEdges)
+	mux.HandleFunc("GET /api/projects/{id}/fact-graph", s.dshFactGraph)
 	mux.HandleFunc("POST /api/projects/{id}/fact-edges", s.dshCreateFactEdge)
 	mux.HandleFunc("POST /api/vulnerabilities", s.dshRecordVulnerability)
 	mux.HandleFunc("POST /api/assets/import", s.dshImportAssets)
@@ -995,6 +996,24 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/assets", s.listAssets)
 	mux.HandleFunc("GET /api/assets/counts", s.assetCounts)
 	mux.HandleFunc("GET /api/assets/projects", s.assetProjectSummary)
+
+	// 信息收集（FOFA/ZoomEye/Quake/Shodan）——对照原项目截图 2f45834c / f0b36d62。
+	mux.HandleFunc("GET /api/recon/providers", s.reconProviders)
+	mux.HandleFunc("PUT /api/recon/providers", s.saveReconConfig)
+	mux.HandleFunc("POST /api/fofa/search", s.reconSearch)
+	mux.HandleFunc("POST /api/fofa/parse", s.reconParse)
+	mux.HandleFunc("POST /api/recon/import", s.reconImport)
+
+	// 平台权限（RBAC）——对照原项目截图 e81fcabf。
+	mux.HandleFunc("GET /api/rbac/summary", s.rbacSummary)
+	mux.HandleFunc("GET /api/rbac/users", s.rbacListUsers)
+	mux.HandleFunc("POST /api/rbac/users", s.rbacCreateUser)
+	mux.HandleFunc("PATCH /api/rbac/users/{id}", s.rbacUpdateUser)
+	mux.HandleFunc("DELETE /api/rbac/users/{id}", s.rbacDeleteUser)
+	mux.HandleFunc("GET /api/rbac/roles", s.rbacListRoles)
+	mux.HandleFunc("POST /api/rbac/roles", s.rbacCreateRole)
+	mux.HandleFunc("PATCH /api/rbac/roles/{id}", s.rbacUpdateRole)
+	mux.HandleFunc("DELETE /api/rbac/roles/{id}", s.rbacDeleteRole)
 	mux.HandleFunc("POST /api/assets", s.insertAssets)
 	mux.HandleFunc("DELETE /api/assets", s.deleteAssets)
 

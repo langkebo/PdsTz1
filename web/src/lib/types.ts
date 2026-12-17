@@ -650,6 +650,8 @@ export interface FindingQuery {
   to?: string; // ISO timestamp, inclusive
   // 资产树节点 key;选中一个节点 = 选中它的整棵子树。空 = 不按资产筛选。
   assetScope?: string;
+  // 项目 id（findings.project_id，DRT 兼容层 dsh_projects）：按项目归属筛选。
+  project?: string;
 }
 
 // ---- Findings by asset (资产视图) ----
@@ -2429,4 +2431,51 @@ export interface DesShellStatus {
   running: boolean;
   pid?: number;
   error?: string;
+}
+
+// ── 信息收集（FOFA/ZoomEye/Quake/Shodan）──
+export interface ReconProvider {
+  provider: string;
+  base_url: string;
+  key_set: boolean;
+  env_key: boolean;
+  env_name: string;
+  default_base: string;
+}
+
+export interface ReconSearchResult {
+  provider: string;
+  query: string;
+  fields: string[];
+  results: Record<string, unknown>[];
+  total: number;
+  page: number;
+  size: number;
+}
+
+// ── 平台权限（RBAC，/api/rbac/*）──
+export interface RBACRole {
+  id: number;
+  key: string;
+  name: string;
+  description: string;
+  resource_scope: "all" | "scoped";
+  permissions: string[];
+  builtin: boolean;
+  user_count: number;
+  created_at: string;
+  updated_at?: string;
+}
+
+export interface RBACUser {
+  id: number;
+  username: string;
+  display_name: string;
+  role_id?: number;
+  role_key: string;
+  role_name: string;
+  enabled: boolean;
+  builtin: boolean;
+  last_login?: string;
+  created_at: string;
 }

@@ -348,6 +348,56 @@ func (s *Server) dshListFactEdges(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, out)
 }
 
+// dshFactGraph GET /api/projects/{id}/fact-graph —— 项目事实图（节点 + 边），
+// 供「股权穿透（子孙公司）」页还原原项目 supply-chain.js 的树渲染：
+//   nodes: [{fact_key, category, summary, label}]
+//   edges: [{source, target, type, confidence}]
+// 只读聚合 dsh_project_facts + dsh_project_fact_edges（不依赖前端拼装）。
+func (s *Server) dshFactGraph(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	pid, ok := pathInt(r, "id")
+	if !ok || pid <= 0 {
+		writeErr(w, 400, "invalid project id")
+		return
+	}
+	nodes := make([]map[string]any, 0)
+	rows, err := pg.Query(`SELECT fact_key, category, summary FROM dsh_project_facts WHERE project_id=$1 ORDER BY id`, pid)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	for rows.Next() {
+		var key, cat, summary string
+		if err := rows.Scan(&key, &cat, &summary); err != nil {
+			rows.Close()
+			writeErr(w, 500, err.Error())
+			return
+		}
+		nodes = append(nodes, map[string]any{"fact_key": key, "category": cat, "summary": summary, "label": key})
+	}
+	rows.Close()
+	edges := make([]map[string]any, 0)
+	erows, err := pg.Query(`SELECT source_fact_key, target_fact_key, edge_type, confidence FROM dsh_project_fact_edges WHERE project_id=$1 ORDER BY id`, pid)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	for erows.Next() {
+		var src, dst, typ, conf string
+		if err := erows.Scan(&src, &dst, &typ, &conf); err != nil {
+			erows.Close()
+			writeErr(w, 500, err.Error())
+			return
+		}
+		edges = append(edges, map[string]any{"source": src, "target": dst, "type": typ, "edge_type": typ, "confidence": conf})
+	}
+	erows.Close()
+	writeJSON(w, 200, map[string]any{"nodes": nodes, "edges": edges})
+}
+
 func (s *Server) dshCreateFactEdge(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
 	if pg == nil {
