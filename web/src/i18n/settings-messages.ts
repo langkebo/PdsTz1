@@ -156,6 +156,10 @@ export const settingsMessages = {
     "下载备份前需先暂停或等待所有运行中、排队中的任务结束。恢复需要相同或更新版本的 PdsTz；登录密码、Basic Auth 与 LLM 配置随数据库一起迁移，恢复后请使用原实例的密码登录；新机器上已有的同名 skill 保留本机版本。",
     "Pause or finish active and queued tasks before downloading a backup. Restoring requires the same or a newer PdsTz version. The sign-in password, Basic Auth and LLM settings move with the database, so sign in with the original instance's password afterwards. Skills that already exist on the new machine keep the local copy.",
   ],
+  "settings.keywords.accountSecurity": [
+    "登录密码 修改密码 改密 安全设置 账户",
+    "sign-in password change password account security",
+  ],
   "settings.keywords.basicAuth": [
     "基础认证 登录 用户名 密码",
     "basic auth authentication sign-in login username password",
@@ -892,6 +896,15 @@ export const settingsMessages = {
   "settings.category.maintenance": ["系统与维护", "System & maintenance"],
   "settings.category.maintenanceHint": ["版本更新与数据备份", "Updates and backups"],
   "settings.category.security": ["安全与接入", "Security & access"],
+  "settings.accountSecurityTitle": ["登录密码", "Sign-in password"],
+  "settings.accountSecurityHelp": [
+    "修改管理员登录密码（当前用户名固定为 PdsTz）。修改后请使用新密码重新登录。",
+    "Change the admin sign-in password (the username is fixed to PdsTz). Sign in again with the new password.",
+  ],
+  "settings.accountSecurityNote": [
+    "与侧边栏账户菜单的「修改密码」是同一接口；密码不会明文保存。",
+    "Shares the same endpoint as Change password in the account menu; the password is never stored in plain text.",
+  ],
   "settings.category.securityHint": ["登录认证与外部 MCP", "Auth and external MCP"],
   "settings.category.runtime": ["沙箱与运行", "Sandbox & runtime"],
   "settings.category.runtimeHint": ["容器隔离、并发与脚本", "Containers, workers and Python"],

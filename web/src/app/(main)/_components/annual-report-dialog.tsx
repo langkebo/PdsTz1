@@ -422,7 +422,7 @@ export function AnnualReportDialog() {
                 return (
                   <div className="flex flex-col items-center justify-center gap-3 py-14 text-center">
                     {/* biome-ignore lint/performance/noImgElement: static export brand svg */}
-                    <img src="/logo.svg" alt="PdsTz" className="size-16 rounded-2xl bg-white p-1 shadow-lg" />
+                    <img src="/logo.png" alt="PdsTz" className="size-16 rounded-2xl bg-white p-1 shadow-lg" />
                     <h3 className="font-bold text-white text-xl">
                       {liveT("annual.emptyTitle", { year: report?.year ?? ANNUAL_REPORT_YEAR })}
                     </h3>
@@ -437,7 +437,7 @@ export function AnnualReportDialog() {
                       <div className="space-y-4">
                         <div className="flex items-center gap-3">
                           {/* biome-ignore lint/performance/noImgElement: static export brand svg */}
-                          <img src="/logo.svg" alt="PdsTz" className="size-14 rounded-2xl bg-white shadow-md" />
+                          <img src="/logo.png" alt="PdsTz" className="size-14 rounded-2xl bg-white shadow-md" />
                           <span className="inline-flex items-center rounded-full bg-white px-3 py-1 font-extrabold text-[#0B0B0C] text-xs">
                             {liveT("annual.cover.activeDays", { count: report.rhythm.active_days })}
                           </span>

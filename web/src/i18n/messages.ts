@@ -92,6 +92,7 @@ export const messages = {
   "auth.invalidCredentials": ["用户名或密码错误", "Incorrect username or password"],
   "auth.checking": ["正在检查登录状态…", "Checking sign-in status…"],
   "auth.login": ["登录", "Sign in"],
+  "auth.brandTagline": ["自主渗透测试控制台", "Autonomous pentesting console"],
   "auth.welcome": [
     "欢迎回来，请输入密码以继续使用 PdsTz",
     "Welcome back. Enter your password to continue using PdsTz.",
@@ -308,6 +309,12 @@ export const messages = {
   "dsh.entry": ["DSH 对话入口", "DSH chat entry"],
   "dsh.tools": ["MCP 工具", "MCP tools"],
   "dsh.toolsHint": ["已启用 {{enabled}} / 共 {{total}}", "{{enabled}} enabled / {{total}} total"],
+  // ── 漏洞来源标识（worker=dsh-sync 由 pentrack 双写写入） ──
+  "findings.sourceDshSync": ["平台双写", "Platform sync"],
+  "findings.sourceHintDshSync": [
+    "由 pentrack 通过双写钩子同步到平台的漏洞（worker=dsh-sync）",
+    "Finding synced from pentrack via the dual-write hook (worker=dsh-sync)",
+  ],
 } satisfies Record<string, readonly [string, string]>;
 
 const statuses: Record<string, readonly (readonly [string, string, string])[]> = {

@@ -126,7 +126,7 @@ export function loadBrandLogoImage(): Promise<HTMLImageElement | null> {
     window.clearTimeout(timer);
     done(null);
   };
-  img.src = "/logo.svg";
+  img.src = "/logo.png";
   return promise;
 }
 

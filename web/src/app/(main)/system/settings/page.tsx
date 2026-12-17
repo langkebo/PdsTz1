@@ -26,6 +26,7 @@ import { cn } from "@/lib/utils";
 import { AutomationExperimentalCard, ConstraintsCard, IntelligenceCard } from "./_components/agent-behavior-cards";
 import { BackupCard } from "./_components/backup-card";
 import { BasicAuthCard } from "./_components/basic-auth-card";
+import { ChangePasswordCard } from "./_components/change-password-card";
 import { ChatPreferencesCard } from "./_components/chat-preferences-card";
 import { McpServerCard } from "./_components/mcp-server-card";
 import { PythonInterpreterCard, WebSearchCard, WorkersCard } from "./_components/runtime-tools-cards";
@@ -237,6 +238,12 @@ export default function SystemSettingsPage() {
       category: "maintenance",
       keywordKeys: ["settings.keywords.backup"],
       render: () => <BackupCard />,
+    },
+    {
+      id: "accountSecurity",
+      category: "security",
+      keywordKeys: ["settings.keywords.accountSecurity", "settings.keywords.basicAuth"],
+      render: () => <ChangePasswordCard />,
     },
     {
       id: "basicAuth",

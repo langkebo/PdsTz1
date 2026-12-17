@@ -548,6 +548,7 @@ export interface Finding {
   summary: string;
   evidence: string;
   remark?: string; // 人工备注
+  worker?: string; // 上报来源：pipeline worker / dsh-sync（pentrack 双写）
   report?: string; // 详细报告(Markdown);仅详情接口返回,列表为空
   report_conversation_id?: number;
   intent_id?: string;

@@ -386,6 +386,7 @@ type FindingDTO struct {
 	Summary              string `json:"summary"`
 	Evidence             string `json:"evidence"`
 	Remark               string `json:"remark,omitempty"` // 人工备注
+	Worker               string `json:"worker,omitempty"` // 上报来源：pipeline worker / dsh-sync（pentrack 双写）
 	Report               string `json:"report,omitempty"` // 详细报告(Markdown);仅详情接口返回,列表为空
 	ReportConversationID *int64 `json:"report_conversation_id,omitempty"`
 
@@ -527,6 +528,7 @@ func findingFromDB(f *db.DBFinding, assets map[int64]*db.Asset) FindingDTO {
 		Summary:              f.Summary,
 		Evidence:             f.Evidence,
 		Remark:               f.Remark,
+		Worker:               f.Worker,
 		Report:               f.Report,
 		ReportConversationID: f.ReportConversationID,
 		TS:                   rfc3339(f.CreatedAt),

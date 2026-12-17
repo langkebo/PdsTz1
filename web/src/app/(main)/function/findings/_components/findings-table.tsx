@@ -307,6 +307,11 @@ export function FindingsTable({
                       {ui("screen.8a7bc1e3a1c1dd")}
                       {f.traffic_count ?? 0} {ui("screen.f004f1d84cf962")}
                     </Badge>
+                    {f.worker === "dsh-sync" ? (
+                      <Badge variant="secondary" className="w-fit" title={ui("findings.sourceHintDshSync")}>
+                        {ui("findings.sourceDshSync")}
+                      </Badge>
+                    ) : null}
                   </div>
                 </TableCell>
                 <TableCell>
