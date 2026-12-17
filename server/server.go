@@ -20,6 +20,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/Autumn-27/norma/llm"
+	actool "github.com/Autumn-27/norma/tool"
+	"github.com/Autumn-27/norma/transcript"
 	"github.com/langkebo/PdsTz1/agent"
 	"github.com/langkebo/PdsTz1/db"
 	"github.com/langkebo/PdsTz1/intercept"
@@ -29,9 +32,6 @@ import (
 	"github.com/langkebo/PdsTz1/llmrec"
 	"github.com/langkebo/PdsTz1/report"
 	"github.com/langkebo/PdsTz1/traffic"
-	"github.com/Autumn-27/norma/llm"
-	actool "github.com/Autumn-27/norma/tool"
-	"github.com/Autumn-27/norma/transcript"
 )
 
 // BuildVersion is the backend application version, injected from cmd/pdstz at
@@ -351,6 +351,7 @@ func (s *Server) Close() {
 		}
 	}
 }
+
 // Restored deadline and worker loops must inherit the same context as new tasks,
 // including the side-question checkpoint publisher installed during startup.
 func (s *Server) restoreTaskRuntimes() {
@@ -1238,6 +1239,7 @@ func (s *Server) Handler() http.Handler {
 	top.Handle("/", s.requireBasicAuth(root))
 	return s.blockSandboxAdminAccess(top)
 }
+
 // --- handlers ---
 
 // health requires the optional Basic Auth gate but no admin JWT, and exposes no application fingerprints.
@@ -2051,7 +2053,7 @@ type createTaskReq struct {
 	WorkerCount          int              `json:"worker_count,omitempty"`     // 本任务 Worker 数;0/省略=用全局默认;上限50
 	// InterceptRules 任务级资产拦截/允许规则(创建时录入,存 task_intercept_rules,不进全局表)。
 	InterceptRules []taskInterceptRuleReq `json:"intercept_rules,omitempty"`
-	ProxyRoute *ProxyRouteInput `json:"proxy_route,omitempty"` // 任务容器出口代理配置(inherit/direct/pool/proxy)
+	ProxyRoute     *ProxyRouteInput       `json:"proxy_route,omitempty"` // 任务容器出口代理配置(inherit/direct/pool/proxy)
 }
 
 // taskCreateError is a rejected task creation: an HTTP-style status plus a
@@ -4107,14 +4109,14 @@ func (s *Server) getTraffic(w http.ResponseWriter, r *http.Request) {
 		count = matched
 	}
 	writeJSON(w, 200, map[string]any{
-		"enabled":   s.m.TrafficEnabled(), // reflect the capture toggle
+		"enabled":             s.m.TrafficEnabled(), // reflect the capture toggle
 		"store_error_traffic": s.storeErrorTrafficEnabled(),
-		"proxy":     s.m.ProxyAddr(),
-		"count":     count,   // total recorded (unfiltered)
-		"total":     matched, // rows matching the current filter (for pagination)
-		"page":      page,
-		"size":      size,
-		"exchanges": trafficDTOs(ex),
+		"proxy":               s.m.ProxyAddr(),
+		"count":               count,   // total recorded (unfiltered)
+		"total":               matched, // rows matching the current filter (for pagination)
+		"page":                page,
+		"size":                size,
+		"exchanges":           trafficDTOs(ex),
 	})
 }
 

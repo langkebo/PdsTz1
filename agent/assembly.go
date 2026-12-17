@@ -7,8 +7,8 @@ import (
 	"log"
 	"runtime/debug"
 
-	"github.com/langkebo/PdsTz1/internal/toolguard"
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/langkebo/PdsTz1/internal/toolguard"
 )
 
 // DeferredInfo carries the deferred-tools wiring an agent needs to build its

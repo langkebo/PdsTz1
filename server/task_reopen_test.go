@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	actool "github.com/Autumn-27/norma/tool"
 	"github.com/langkebo/PdsTz1/agent"
 	"github.com/langkebo/PdsTz1/db"
-	actool "github.com/Autumn-27/norma/tool"
 )
 
 func toolResultText(res actool.Result) string {

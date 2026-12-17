@@ -5,8 +5,8 @@ import (
 	"os"
 	"testing"
 
-	"github.com/langkebo/PdsTz1/db"
 	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/langkebo/PdsTz1/db"
 )
 
 // TestMain acquires a PostgreSQL advisory lock (7337741002) for the entire

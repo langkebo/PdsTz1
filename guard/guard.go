@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/langkebo/PdsTz1/intercept"
 	"github.com/Autumn-27/norma/hook"
+	"github.com/langkebo/PdsTz1/intercept"
 )
 
 // AuditEntry records one gated tool call.

@@ -22,12 +22,12 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Autumn-27/norma/llm"
+	"github.com/Autumn-27/norma/skill"
 	"github.com/langkebo/PdsTz1/agent"
 	"github.com/langkebo/PdsTz1/db"
 	"github.com/langkebo/PdsTz1/intercept/jev"
 	"github.com/langkebo/PdsTz1/llmhttp"
-	"github.com/Autumn-27/norma/llm"
-	"github.com/Autumn-27/norma/skill"
 )
 
 // validSkillName checks the agentskills.io name constraints, widened so a skill can

@@ -5,13 +5,13 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/langkebo/PdsTz1/db"
-	"github.com/langkebo/PdsTz1/guard"
-	"github.com/langkebo/PdsTz1/intercept"
 	"github.com/Autumn-27/norma/agentcore"
 	"github.com/Autumn-27/norma/llm"
 	"github.com/Autumn-27/norma/permission"
 	"github.com/Autumn-27/norma/tool"
+	"github.com/langkebo/PdsTz1/db"
+	"github.com/langkebo/PdsTz1/guard"
+	"github.com/langkebo/PdsTz1/intercept"
 )
 
 // Exercise the actual SDK event -> hook -> execution -> result path. No real

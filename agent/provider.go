@@ -19,14 +19,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/langkebo/PdsTz1/llmhttp"
-	"github.com/langkebo/PdsTz1/llmrec"
 	"github.com/Autumn-27/norma/agentcore"
 	"github.com/Autumn-27/norma/compaction"
 	"github.com/Autumn-27/norma/llm"
 	acperm "github.com/Autumn-27/norma/permission"
 	actool "github.com/Autumn-27/norma/tool"
 	"github.com/Autumn-27/norma/transcript"
+	"github.com/langkebo/PdsTz1/llmhttp"
+	"github.com/langkebo/PdsTz1/llmrec"
 )
 
 // Config describes the LLM backend resolved from the environment.

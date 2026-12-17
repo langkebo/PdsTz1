@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/langkebo/PdsTz1/intercept"
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/langkebo/PdsTz1/intercept"
 )
 
 type findingReviewDecision struct {

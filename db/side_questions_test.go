@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/langkebo/PdsTz1/sidequestion"
 	"github.com/Autumn-27/norma/llm"
+	"github.com/langkebo/PdsTz1/sidequestion"
 )
 
 func sideFixture(t *testing.T) (*DB, sidequestion.Snapshot) {

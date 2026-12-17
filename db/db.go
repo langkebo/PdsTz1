@@ -13,9 +13,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/langkebo/PdsTz1/config"
 	"github.com/jackc/pgx/v5/pgconn"
 	_ "github.com/jackc/pgx/v5/stdlib" // pgx database/sql driver ("pgx")
+	"github.com/langkebo/PdsTz1/config"
 )
 
 //go:embed schema.sql

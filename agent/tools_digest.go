@@ -12,8 +12,8 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/langkebo/PdsTz1/db"
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/langkebo/PdsTz1/db"
 )
 
 // digestMemberEntry builds the compact per-member view expand_digest returns —

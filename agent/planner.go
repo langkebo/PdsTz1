@@ -8,16 +8,16 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/langkebo/PdsTz1/db"
-	"github.com/langkebo/PdsTz1/intercept"
-	"github.com/langkebo/PdsTz1/internal/sandbox"
-	"github.com/langkebo/PdsTz1/internal/toolguard"
-	"github.com/langkebo/PdsTz1/traffic"
 	"github.com/Autumn-27/norma/agentcore"
 	"github.com/Autumn-27/norma/llm"
 	"github.com/Autumn-27/norma/permission"
 	actool "github.com/Autumn-27/norma/tool"
 	"github.com/Autumn-27/norma/transcript"
+	"github.com/langkebo/PdsTz1/db"
+	"github.com/langkebo/PdsTz1/intercept"
+	"github.com/langkebo/PdsTz1/internal/sandbox"
+	"github.com/langkebo/PdsTz1/internal/toolguard"
+	"github.com/langkebo/PdsTz1/traffic"
 )
 
 // Planner is the event-driven LLM planner (docs §4.3): each time the asset or
@@ -467,8 +467,8 @@ func (p *Planner) Plan(ctx context.Context, taskID int64, as *db.AssetStore, ts 
 		BraveSearchAPIKey:  p.webSearch.BraveKey,
 		TavilySearchAPIKey: p.webSearch.TavilyKey,
 		WebSearchProxy:     p.webSearch.Proxy,
-		BashEnv:            bashEnv, // Bash 子命令默认走代理+信任 CA+任务隔离临时目录
-		WorkingDir:         taskDir,                                // 本任务工作目录 <workDir>/tasks/<taskID>
+		BashEnv:            bashEnv,    // Bash 子命令默认走代理+信任 CA+任务隔离临时目录
+		WorkingDir:         taskDir,    // 本任务工作目录 <workDir>/tasks/<taskID>
 		MaxTurns:           p.maxTurns, // 0 = unlimited (configurable in agent management)
 		MaxDuration:        maxDur,     // 0=不限;有 deadline 时=距 deadline 剩余
 		Compaction:         compactionConfig(p.compactionWindow()),

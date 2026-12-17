@@ -15,8 +15,8 @@ import (
 	"strconv"
 	"strings"
 
-	pgdb "github.com/langkebo/PdsTz1/db"
 	"github.com/klauspost/compress/zstd"
+	pgdb "github.com/langkebo/PdsTz1/db"
 )
 
 const (

@@ -7,6 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/Autumn-27/norma/llm"
+	"github.com/Autumn-27/norma/mcp"
+	"github.com/Autumn-27/norma/permission"
+	actool "github.com/Autumn-27/norma/tool"
+	"github.com/langkebo/PdsTz1/agent"
+	"github.com/langkebo/PdsTz1/internal/sandbox"
+	"github.com/langkebo/PdsTz1/internal/toolguard"
 	"io"
 	"net"
 	"net/url"
@@ -15,13 +22,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"github.com/langkebo/PdsTz1/agent"
-	"github.com/langkebo/PdsTz1/internal/toolguard"
-	"github.com/langkebo/PdsTz1/internal/sandbox"
-	"github.com/Autumn-27/norma/llm"
-	"github.com/Autumn-27/norma/mcp"
-	"github.com/Autumn-27/norma/permission"
-	actool "github.com/Autumn-27/norma/tool"
 )
 
 type stdioRPCRequest struct {
@@ -91,13 +91,13 @@ func (t *tailBuffer) String() string {
 // such as Playwright's browser_take_screenshot resolve relative paths inside
 // the active agent session/workspace rather than the server binary's CWD).
 type stdioMCPClient struct {
-	server  string
-	w       io.Writer
-	mu      sync.Mutex
-	nextID  int
-	pending map[int]chan stdioRPCResponse
-	closeCh chan struct{}
-	once    sync.Once
+	server      string
+	w           io.Writer
+	mu          sync.Mutex
+	nextID      int
+	pending     map[int]chan stdioRPCResponse
+	closeCh     chan struct{}
+	once        sync.Once
 	cmd         *exec.Cmd
 	stream      *sandbox.StreamSession
 	stdin       io.Closer

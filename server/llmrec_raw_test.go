@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/langkebo/PdsTz1/agent"
-	"github.com/langkebo/PdsTz1/llmrec"
 	"github.com/Autumn-27/norma/llm"
 	"github.com/Autumn-27/norma/transcript"
+	"github.com/langkebo/PdsTz1/agent"
+	"github.com/langkebo/PdsTz1/llmrec"
 )
 
 // Full chain against a real PG: Recorder → norma provider → capturing transport

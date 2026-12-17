@@ -18,9 +18,9 @@ import (
 	"strings"
 	"time"
 
+	actool "github.com/Autumn-27/norma/tool"
 	"github.com/langkebo/PdsTz1/internal/httpidentity"
 	"github.com/langkebo/PdsTz1/internal/netguard"
-	actool "github.com/Autumn-27/norma/tool"
 	"golang.org/x/net/html"
 )
 

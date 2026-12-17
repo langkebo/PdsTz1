@@ -7,8 +7,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/langkebo/PdsTz1/sidequestion"
 	"github.com/google/uuid"
+	"github.com/langkebo/PdsTz1/sidequestion"
 )
 
 var ErrSideBusy = errors.New("当前会话已有旁路问题正在回答")

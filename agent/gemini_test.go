@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/langkebo/PdsTz1/llmrec"
 	"github.com/Autumn-27/norma/llm"
+	"github.com/langkebo/PdsTz1/llmrec"
 )
 
 func TestConfigFromGeminiAndBaseURLNormalization(t *testing.T) {

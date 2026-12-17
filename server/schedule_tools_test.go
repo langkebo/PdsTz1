@@ -12,6 +12,7 @@ import (
 
 	"github.com/langkebo/PdsTz1/db"
 )
+
 func TestChatMentionScheduleParsing(t *testing.T) {
 	refs, err := parseChatMentions("请修改 @[计划任务#3 夜间扫描] 和 @[schedule#3 重复] 以及 @[schedule#9 应急复测] 和 @[计划#12 周末巡检]")
 	if err != nil {
@@ -26,7 +27,6 @@ func TestChatMentionScheduleParsing(t *testing.T) {
 		}
 	}
 }
-
 
 func TestChatScheduleToolsAndServerClock(t *testing.T) {
 	dsn := strings.TrimSpace(os.Getenv("PdsTz_PG_DSN"))

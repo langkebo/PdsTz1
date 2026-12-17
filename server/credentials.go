@@ -13,11 +13,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Autumn-27/norma/transcript"
 	"github.com/langkebo/PdsTz1/agent"
 	"github.com/langkebo/PdsTz1/db"
 	"github.com/langkebo/PdsTz1/llmrec"
 	"github.com/langkebo/PdsTz1/traffic"
-	"github.com/Autumn-27/norma/transcript"
 )
 
 func (s *Server) seedCredentialProcessor() {

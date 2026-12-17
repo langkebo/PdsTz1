@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	actool "github.com/Autumn-27/norma/tool"
 	"github.com/langkebo/PdsTz1/agent"
 	pgdb "github.com/langkebo/PdsTz1/db"
 	"github.com/langkebo/PdsTz1/enrich"
@@ -23,7 +24,6 @@ import (
 	"github.com/langkebo/PdsTz1/intercept"
 	"github.com/langkebo/PdsTz1/internal/sandbox"
 	"github.com/langkebo/PdsTz1/traffic"
-	actool "github.com/Autumn-27/norma/tool"
 )
 
 // Task is one engagement: a description + goal + its own exploration store,
@@ -2063,6 +2063,7 @@ func (m *Manager) SetTaskStatusGuardedReason(id, status, reason string) (won boo
 	}
 	return true, nil
 }
+
 // SetTaskStatus persists a task's lifecycle status (e.g. "done") and reflects it
 // on the in-memory handle so the derived DTO status shows it without a reload.
 func (m *Manager) SetTaskStatus(id, status string) error {
@@ -2115,6 +2116,7 @@ func (m *Manager) SetTaskStatus(id, status string) error {
 	}
 	return nil
 }
+
 // DeleteTask removes a task and optionally its related global data. Traffic has
 // no task-id column, so related exchanges are resolved by exact hosts from the
 // task's asset rows. Files are staged before the database operation; traffic is
