@@ -357,12 +357,62 @@ export default function MCPPage() {
     );
   }
 
+  const [enablingDsh, setEnablingDsh] = React.useState(false);
+  // DSH 整合的 3 个预置 MCP（种子来自 db/dsh_seed.go）：一键启用 + 刷新工具发现。
+  const DSH_MCP_NAMES = ["workflow-pipeline", "pentrack", "vshell_mcp"];
+  const dshMcps = servers.filter((s) => DSH_MCP_NAMES.includes(s.name));
+  async function enableAllDshMcps() {
+    setEnablingDsh(true);
+    try {
+      let enabledCount = 0;
+      let toolCount = 0;
+      for (const s of dshMcps) {
+        if (!s.enabled) {
+          await api.saveMcpServer({ ...s, enabled: true });
+          enabledCount++;
+        }
+        try {
+          const t = await api.refreshMcpServer(s.id);
+          toolCount += t.length;
+        } catch {
+          /* 发现失败不阻断其他 MCP */
+        }
+      }
+      toast.success(ui("mcp.enabledDshDone", { enabled: enabledCount, tools: toolCount }));
+      load();
+    } catch (e) {
+      toast.error(ui("screen.37cdfdb143a7a8") + (e as Error).message);
+    } finally {
+      setEnablingDsh(false);
+    }
+  }
+
   return (
     <div className="flex flex-1 flex-col gap-4 md:gap-6">
       <div>
         <h1 className="text-xl font-semibold tracking-tight">MCP</h1>
         <p className="text-muted-foreground text-sm">{ui("screen.87d38b3a8308a7")}</p>
       </div>
+
+      {dshMcps.length > 0 ? (
+        <Card className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 text-sm font-medium">
+              {ui("mcp.dshTitle")}
+              <Badge variant="outline" className="text-[10px] tabular-nums">
+                {dshMcps.filter((s) => s.enabled).length}/{dshMcps.length}
+              </Badge>
+            </div>
+            <p className="text-muted-foreground mt-0.5 text-xs">
+              {ui("mcp.dshHint", { names: dshMcps.map((s) => s.name).join(" / ") })}
+            </p>
+          </div>
+          <Button size="sm" onClick={() => void enableAllDshMcps()} disabled={enablingDsh}>
+            <RefreshCwIcon className={enablingDsh ? "animate-spin" : ""} />
+            {ui("mcp.enableDshAll")}
+          </Button>
+        </Card>
+      ) : null}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <button

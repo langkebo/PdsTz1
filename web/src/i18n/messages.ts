@@ -663,6 +663,18 @@ export const messages = {
   "supply.emptyFacts": ["暂无供应链相关事实", "No supply-chain facts yet"],
   "supply.moreItems": ["还有 {{count}} 条…", "{{count}} more…"],
   "supply.loadFailed": ["加载失败：{{message}}", "Could not load: {{message}}"],
+
+  // ── MCP 页：DSH 预置 MCP 一键启用（P0 收尾）──
+  "mcp.dshTitle": ["DSH 预置 MCP", "DSH preset MCPs"],
+  "mcp.dshHint": [
+    "{{names}}：一键启用并刷新工具发现（pentrack 双写需要先启用）",
+    "{{names}}: enable and refresh tool discovery in one click (pentrack dual-write requires it)",
+  ],
+  "mcp.enableDshAll": ["一键启用并刷新", "Enable & refresh all"],
+  "mcp.enabledDshDone": [
+    "已启用 {{enabled}} 个，共发现 {{tools}} 个工具",
+    "Enabled {{enabled}}, discovered {{tools}} tools",
+  ],
 } satisfies Record<string, readonly [string, string]>;
 
 const statuses: Record<string, readonly (readonly [string, string, string])[]> = {
