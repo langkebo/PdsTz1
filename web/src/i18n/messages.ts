@@ -40,6 +40,7 @@ export const messages = {
   "common.save": ["保存", "Save"],
   "common.saving": ["保存中…", "Saving…"],
   "nav.projects": ["项目管理", "Projects"],
+  "nav.deshell": ["DesShell", "DesShell"],
   "meta.title": ["PdsTz — 自主渗透测试控制台", "PdsTz — Autonomous Pentesting Console"],
   "meta.description": ["LLM 驱动的自主渗透测试系统控制台", "An LLM-powered autonomous penetration testing console"],
   "language.label": ["语言", "Language"],
@@ -388,6 +389,46 @@ export const messages = {
   "assets.summaryUnassigned": ["未归属任何项目的资产", "Assets not linked to any project"],
   "assets.viewingProject": ["当前项目：{{name}}", "Project: {{name}}"],
   "assets.clearProjectFilter": ["查看全部", "View all"],
+
+  // ── DesShell C2 控制台（对照原项目截图 cf75188c / deshell-bridge.js）──
+  "deshell.title": ["DesShell 控制台", "DesShell console"],
+  "deshell.subtitle": [
+    "DesShell C2 管理面板（server_winsvc.exe，默认 :8095）；经 #/loginSSO/<token> 免登录直连。",
+    "DesShell C2 management panel (server_winsvc.exe, default :8095); embedded with #/loginSSO/<token> SSO.",
+  ],
+  "deshell.checking": ["检测中…", "Checking…"],
+  "deshell.running": ["运行中", "Running"],
+  "deshell.notStarted": ["未启动", "Not started"],
+  "deshell.notInstalled": ["未安装", "Not installed"],
+  "deshell.port": ["端口", "Port"],
+  "deshell.home": ["运行目录", "Home"],
+  "deshell.exe": ["可执行文件", "Executable"],
+  "deshell.reload": ["重载界面", "Reload view"],
+  "deshell.openNewWindow": ["新窗口打开", "Open in new window"],
+  "deshell.stop": ["停止 DesShell", "Stop DesShell"],
+  "deshell.starting": ["正在启动…", "Starting…"],
+  "deshell.start": ["启动 DesShell", "Start DesShell"],
+  "deshell.retry": ["重新检测", "Check again"],
+  "deshell.refreshStatus": ["刷新状态", "Refresh status"],
+  "deshell.notStartedHint": [
+    "DesShell 面板端口没有在监听。可以点「启动 DesShell」由后端拉起，或在运行目录双击 start.bat。",
+    "The DesShell panel port is not listening. Click Start DesShell to launch it from the backend, or run start.bat in the runtime directory.",
+  ],
+  "deshell.notInstalledHint": [
+    "未找到 DesShell 运行目录（需含 server_winsvc.exe 与 www/）。设置环境变量 PdsTz_DESHELL_HOME 指向它，或把它放到 DSH 运行目录的 c2/ 下。",
+    "DesShell runtime directory not found (needs server_winsvc.exe and www/). Set PdsTz_DESHELL_HOME to point at it, or place it under <DSH home>/c2/.",
+  ],
+  "deshell.manualHint": [
+    "手动启动：运行目录下执行 start.bat（server_winsvc.exe -a 127.0.0.1 -p 8095 -ap 8084）；token 与 PdsTz_DESHELL_TOKEN 一致。",
+    "Manual start: run start.bat in the runtime directory (server_winsvc.exe -a 127.0.0.1 -p 8095 -ap 8084); the token must match PdsTz_DESHELL_TOKEN.",
+  ],
+  "deshell.frameTitle": ["DesShell 控制台界面", "DesShell console interface"],
+  "deshell.loadingFrame": ["正在加载 DesShell 界面…", "Loading DesShell interface…"],
+  "deshell.iframeHint": [
+    "iframe 直连 127.0.0.1:8095（hash 路由 #/loginSSO/<token> 免登录）；若显示登录页请检查 token 是否与面板启动参数 -t 一致。",
+    "The iframe connects directly to 127.0.0.1:8095 (#/loginSSO/<token> SSO); if the login page shows, check that the token matches the panel's -t flag.",
+  ],
+  "deshell.error": ["操作失败：{{error}}", "Operation failed: {{error}}"]
 } satisfies Record<string, readonly [string, string]>;
 
 const statuses: Record<string, readonly (readonly [string, string, string])[]> = {

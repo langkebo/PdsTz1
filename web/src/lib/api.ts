@@ -37,6 +37,7 @@ import type {
   DSHPort,
   DSHProject,
   DSHStatus,
+  DesShellStatus,
   Edge,
   EgressBlacklistRule,
   EgressBlacklistState,
@@ -457,6 +458,12 @@ export const api = {
   dshPort: () => get<DSHPort>("/dsh/port"),
   dshStart: () => post<DSHStatus>("/dsh/start"),
   dshStop: () => post<DSHStatus>("/dsh/stop"),
+
+  // ---- DesShell C2 控制台桥（server/deshell.go，对照 deshell-bridge.js） ----
+  deshellStatus: () => get<DesShellStatus>("/deshell/status"),
+  deshellPort: () => get<{ url: string; sso_url: string; token: string; port: number; running: boolean }>("/deshell/port"),
+  deshellStart: () => post<DesShellStatus>("/deshell/start"),
+  deshellStop: () => post<DesShellStatus>("/deshell/stop"),
 
   // ---- DSH 项目（DRT 兼容层 /api/projects；项目管理页用） ----
   projects: () =>

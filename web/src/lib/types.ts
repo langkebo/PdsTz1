@@ -2401,3 +2401,17 @@ export interface DSHProject {
   edge_count: number;
   asset_count?: number;
 }
+
+// ── DesShell C2 控制台桥（/api/deshell/*，对照原项目 deshell-bridge.js） ──
+export interface DesShellStatus {
+  configured: boolean;
+  home: string;
+  exe?: string;
+  url: string;
+  sso_url: string;
+  token: string;
+  port: number;
+  running: boolean;
+  pid?: number;
+  error?: string;
+}

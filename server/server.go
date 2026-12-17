@@ -55,6 +55,7 @@ type Server struct {
 	skillDir  string     // root directory for skill subdirectories
 	jwtKey    []byte     // HS256 signing key loaded from / generated into dataDir/jwt.key
 	dsh       *dshBridge // DSH 内核桥（「ARTEX 后端 + DSH」整合；可为 nil 表示未启用）
+	deshell   *deshellBridge
 	basicAuth basicAuthGate
 
 	// mcpStoreOverride replaces the PostgreSQL-backed MCP server store in tests.
@@ -191,6 +192,8 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		taskAgents: map[string]*taskAgentBundle{}, archiveWake: make(chan struct{}, 1), credentialWake: make(chan struct{}, 1)}
 	// DSH 内核桥（可选增强：配置了 PdsTz_DSH_HOME / dsh.dsh_home 才有意义）。
 	s.dsh = newDSHBridge(dataDir)
+	// DesShell C2 控制台桥（/function/deshell 页用：探测/拉起 server_winsvc.exe）
+	s.deshell = newDeshellBridge()
 	m.SetTaskControlMutex(&s.concMu)
 	s.initSideQuestions()
 	if m.pg != nil {
@@ -854,6 +857,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/dsh/start", s.postDSHStart)
 	mux.HandleFunc("POST /api/dsh/stop", s.postDSHStop)
 	mux.HandleFunc("GET /api/dsh/port", s.getDSHPort)
+
+	// DesShell C2 控制台桥（对照原项目 deshell-bridge.js：直连 :8095 + #/loginSSO/<token>）
+	mux.HandleFunc("GET /api/deshell/status", s.getDeshellStatus)
+	mux.HandleFunc("GET /api/deshell/port", s.getDeshellPort)
+	mux.HandleFunc("POST /api/deshell/start", s.postDeshellStart)
+	mux.HandleFunc("POST /api/deshell/stop", s.postDeshellStop)
 
 	// DSH 双写兼容层（结合点 3）：按 DRT 契约补齐 pentrack 双写钩子调用的接口。
 	// 这些路由在 PdsTz 没有原生实现（PdsTz 用 tasks/findings/assets），为 pentrack
