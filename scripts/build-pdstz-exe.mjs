@@ -49,7 +49,7 @@ const STAGE = path.resolve(getValue('stage', path.join(OUT_DIR, 'pdstz-stage')))
 const OUT_EXE = path.resolve(getValue('out', path.join(OUT_DIR, 'PdsTz-Portable.exe')));
 // stub 用 7zsfxmm 的 7zsd_All_x64.sfx（Installer 版，支持 RunProgram 自动运行；
 // 官方 7z.sfx 是纯解压桩，不解析 RunProgram）。已落盘在 vendor/sfx/。
-const SFX_STUB = path.resolve(getValue('sfx', path.join(PDSTZ_ROOT, 'vendor', 'sfx', '7zsd_All_x64.sfx')));
+const SFX_STUB = path.resolve(getValue('sfx', path.join(PDSTZ_ROOT, 'assets-vendor', 'sfx', '7zsd_All_x64.sfx')));
 const SEVENZ = path.resolve(getValue('7z', 'H:/RE_Tools/bin/7-Zip/7z.exe'));
 const LEVEL = getValue('level', '3');
 const WORK = path.join(OUT_DIR, '_sfx-build');

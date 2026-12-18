@@ -1,0 +1,6 @@
+﻿DSH + DS-Bot 精简交付版
+生成时间: 2026-11-19
+基线    : DRT-DSH 0.2.1-rc.2 (app.asar 37554CD7…)
+内容    : DSH 桌面端 + DS-Bot + 本群二开插件（见 README-CLEAN-交付说明.md）
+不含    : DRT 平台 / DesShell C2 / drt-runtime / workflow / 会话历史 / 凭据
+启动    : 双击 启动DSH.bat
