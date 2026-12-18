@@ -1,8 +1,8 @@
 @echo off
 setlocal enabledelayedexpansion
 rem PdsTz one-click full launcher (portable, all paths relative to this folder)
-rem Starts: portable PostgreSQL (pg\ + pgdata\) -> pdstz.exe backend
-rem Backend auto-starts DSH kernel (PdsTzTeam.exe) and C2 (c2\server_winsvc.exe).
+rem Starts: portable PostgreSQL (pg\ + pgdata\) -> proxy pool engine (pool-engine.py :19991)
+rem         -> pdstz.exe backend (backend auto-starts DSH kernel + C2).
 title PdsTz
 cd /d "%~dp0"
 
@@ -26,6 +26,17 @@ if not exist "%DSH_HOME%\bot\state.json" (
 rem --- P1-4b: 会话 cwd 复位（把旧 cwd 的会话统一到当前 workspace；幂等）---
 set "NODE=%ROOT%resources\runtime\primary-runtime\dependencies\node\bin\node.exe"
 if exist "%NODE%" if exist "%ROOT%tools\fix-session-cwd.mjs" "%NODE%" "%ROOT%tools\fix-session-cwd.mjs" "%DSH_HOME%" "%DSH_HOME%\bot\workspace" >nul 2>&1
+
+rem --- P1-5: 出站强制代理池引擎服务化（DSH 的 dsh-drt-proxy 依赖 :19991；未监听则拉起）---
+set "POOLPY=%ROOT%resources\runtime\primary-runtime\dependencies\python\python.exe"
+set "POOLENGINE=%ROOT%resources\proxy-pool\pool-engine.py"
+if exist "%POOLPY%" if exist "%POOLENGINE%" (
+  netstat -ano 2>nul | findstr /C:":19991 " >nul
+  if errorlevel 1 (
+    echo [pdstz] starting proxy-pool engine on 127.0.0.1:19991 ...
+    start "PdsTz ProxyPool" /min "%POOLPY%" "%POOLENGINE%" --port 19991
+  )
+)
 
 if exist "%PGROOT%\bin\pg_ctl.exe" (
   if not exist "%PGDATA%\PG_VERSION" (
