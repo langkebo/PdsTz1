@@ -147,6 +147,11 @@ func (s *Server) runSelfcheck() *SelfcheckResult {
 	r.Checks["dsh_install"] = staticCheckDSHInstall(home)
 	r.Checks["asar_patches"] = staticCheckAsarPatches(home)
 	r.Checks["dsbot_dsh030"] = staticCheckDsbot030(home)
+	// P1-7b：扩展自检覆盖（seed / 漂移 / vendor / pentest）——这些是问题 1/2/4/7/15 的「绿着复发」。
+	r.Checks["seed"] = staticCheckSeed(home)
+	r.Checks["seed_drift"] = staticCheckSeedDrift(home)
+	r.Checks["vendor_tgz"] = staticCheckVendorTgz(home)
+	r.Checks["pentest_dsh030"] = staticCheckPentest030(home)
 
 	st := s.dsh.status()
 	if !st.Running || st.URL == "" {
@@ -441,6 +446,134 @@ func staticCheckDsbot030(home string) SelfcheckItem {
 		return SelfcheckItem{OK: false, Detail: "ds-bot tools.js 未适配 DSH 0.3.0（缺 DSBOT_DSH030_TOOLS_FIX 补丁）"}
 	}
 	return SelfcheckItem{OK: true, Detail: "ds-bot 已适配 DSH 0.3.0 ctx.tools"}
+}
+
+// staticCheckSeed 检查出厂 seed 是否存在（问题 1）。
+func staticCheckSeed(home string) SelfcheckItem {
+	if home == "" {
+		return SelfcheckItem{OK: false, Detail: "DSH 安装目录未知"}
+	}
+	seed := filepath.Join(home, "dsh-home-seed", "bot", "state.json")
+	if !fileExists(seed) {
+		return SelfcheckItem{OK: false, Detail: "缺少出厂 seed: " + seed}
+	}
+	return SelfcheckItem{OK: true, Detail: "出厂 seed 存在"}
+}
+
+// staticCheckSeedDrift 检查 seed 与运行态是否漂移（问题 15）。
+// 轻量判据：对比两者的 mainBotIds / bot 数量 / 是否含死引用（/root/、:8099、10.10.1.114）。
+func staticCheckSeedDrift(home string) SelfcheckItem {
+	if home == "" {
+		return SelfcheckItem{OK: false, Detail: "DSH 安装目录未知"}
+	}
+	seedPath := filepath.Join(home, "dsh-home-seed", "bot", "state.json")
+	runPath := filepath.Join(home, "dsh-home", "bot", "state.json")
+	if !fileExists(seedPath) {
+		return SelfcheckItem{OK: false, Detail: "缺少出厂 seed，无法对比漂移"}
+	}
+	seedB, err := os.ReadFile(seedPath)
+	if err != nil {
+		return SelfcheckItem{OK: false, Detail: "读取 seed 失败: " + err.Error()}
+	}
+	drift := []string{}
+	seedDead := countDeadRefs(string(seedB))
+	if seedDead > 0 {
+		drift = append(drift, fmt.Sprintf("seed 含死引用 %d 处", seedDead))
+	}
+	if fileExists(runPath) {
+		runB, err := os.ReadFile(runPath)
+		if err == nil {
+			runDead := countDeadRefs(string(runB))
+			if runDead > 0 {
+				drift = append(drift, fmt.Sprintf("运行态含死引用 %d 处", runDead))
+			}
+			if seedLen, runLen := botCount(seedB), botCount(runB); seedLen > 0 && runLen > 0 && seedLen != runLen {
+				drift = append(drift, fmt.Sprintf("bot 数不一致 seed=%d run=%d", seedLen, runLen))
+			}
+		}
+	}
+	if len(drift) > 0 {
+		return SelfcheckItem{OK: false, Detail: strings.Join(drift, "; ")}
+	}
+	return SelfcheckItem{OK: true, Detail: "seed 与运行态无死引用/无漂移"}
+}
+
+// countDeadRefs 统计 state.json 文本中参考环境死引用（/root/、:8099、10.10.1.114）的次数。
+func countDeadRefs(s string) int {
+	n := 0
+	n += strings.Count(s, "/root/")
+	n += strings.Count(s, "8099")
+	n += strings.Count(s, "10.10.1.114")
+	return n
+}
+
+// botCount 从 state.json 文本里粗略数 bots 数量（"bots":{...} 的 key 数）。
+// 用宽松 JSON 解析（仅取对象键数）以免受文档结构变化影响。
+func botCount(b []byte) int {
+	var doc struct {
+		Bots map[string]json.RawMessage `json:"bots"`
+	}
+	if json.Unmarshal(b, &doc) != nil {
+		return 0
+	}
+	return len(doc.Bots)
+}
+
+// staticCheckVendorTgz 检查 profile/package.json 引用的 vendor tgz 是否齐全（问题 2）。
+func staticCheckVendorTgz(home string) SelfcheckItem {
+	if home == "" {
+		return SelfcheckItem{OK: false, Detail: "DSH 安装目录未知"}
+	}
+	pkgPath := filepath.Join(home, "dsh-home", "profiles", "desktop", "package.json")
+	b, err := os.ReadFile(pkgPath)
+	if err != nil {
+		return SelfcheckItem{OK: true, Detail: "profile/package.json 不在（跳过）"}
+	}
+	var pkg struct {
+		Dependencies map[string]string `json:"dependencies"`
+	}
+	if json.Unmarshal(b, &pkg) != nil {
+		return SelfcheckItem{OK: false, Detail: "profile/package.json 解析失败"}
+	}
+	var missing []string
+	for name, ver := range pkg.Dependencies {
+		if !strings.HasPrefix(ver, "file:") || !strings.Contains(ver, "/vendor/") {
+			continue
+		}
+		// file:../../vendor/xxx.tgz → 相对 profile 目录解析
+		rel := strings.TrimPrefix(ver, "file:")
+		p := filepath.Clean(filepath.Join(filepath.Dir(pkgPath), rel))
+		if !fileExists(p) {
+			missing = append(missing, name+"("+rel+")")
+		}
+	}
+	if len(missing) > 0 {
+		return SelfcheckItem{OK: false, Detail: "vendor tgz 缺失: " + strings.Join(missing, ", ")}
+	}
+	return SelfcheckItem{OK: true, Detail: "vendor tgz 齐全"}
+}
+
+// staticCheckPentest030 检查 dsh-pentest 是否已做 0.3.0 兼容（engines.dsh + preset-root 补丁）。
+func staticCheckPentest030(home string) SelfcheckItem {
+	if home == "" {
+		return SelfcheckItem{OK: false, Detail: "DSH 安装目录未知"}
+	}
+	dir := filepath.Join(home, "dsh-home", "profiles", "desktop", "node_modules", "@desredteam", "dsh-pentest")
+	pkgPath := filepath.Join(dir, "package.json")
+	b, err := os.ReadFile(pkgPath)
+	if err != nil {
+		return SelfcheckItem{OK: true, Detail: "dsh-pentest 不在（跳过）"}
+	}
+	var pkg struct {
+		Engines map[string]string `json:"engines"`
+	}
+	if json.Unmarshal(b, &pkg) != nil {
+		return SelfcheckItem{OK: false, Detail: "dsh-pentest package.json 解析失败"}
+	}
+	if pkg.Engines == nil || pkg.Engines["dsh"] == "" {
+		return SelfcheckItem{OK: false, Detail: "dsh-pentest 缺 engines.dsh（0.3.0 兼容补丁未打）"}
+	}
+	return SelfcheckItem{OK: true, Detail: "dsh-pentest 已适配 DSH 0.3.0（engines.dsh=" + pkg.Engines["dsh"] + "）"}
 }
 
 // getSelfcheck GET /api/dsh/selfcheck —— 返回最近一次启动自检结果。

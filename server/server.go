@@ -349,6 +349,10 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 	// 结果经 /api/dsh/selfcheck 暴露并落盘 dataDir/selfcheck.json。
 	s.selfcheck = newSelfcheckState()
 	s.runSelfcheckAsync()
+	// DSH 内核守护（P0-3）：后台探测端口，掉线自动重拉（退避 + 统一日志）。
+	s.startDSHGuard(s.ctx)
+	// 补丁自动化接线（P1-7）：后台跑三类补丁脚本 --check，缺失即告警（不阻塞）。
+	runPatchChecksAsync(config.BaseDir())
 	s.ensureProxySupervisor()
 	s.proxyPoolWG.Add(1)
 	go func() { defer s.proxyPoolWG.Done(); s.runProxyPoolSupervisor(s.ctx) }()

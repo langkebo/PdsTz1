@@ -237,6 +237,11 @@ func discoverPortFile() (u, token string, port int, ok bool) {
 // 说明：DSH 是 Electron 桌面程序，正常应由用户手动启动；这里提供「可选自动拉起」，
 // 供 API/脚本按需使用。启动后等待端口就绪并写 dsh-port.json。
 func (b *dshBridge) start() DSHStatus {
+	// P0-1：DSH 拉起前先做出厂种子自举（幂等；已有团队绝不覆盖）。
+	// 保证换目录/新机器首次启动时 7 Bot + 1 群团队预设在位。
+	if home := config.DSHHome(); home != "" {
+		ensureDSHSeed(home)
+	}
 	b.mu.Lock()
 	home := config.DSHHome()
 	if home == "" {

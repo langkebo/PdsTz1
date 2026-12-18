@@ -10,6 +10,22 @@ set "ROOT=%~dp0"
 set "PGROOT=%ROOT%pg"
 set "PGDATA=%ROOT%pgdata"
 set "PGPORT=5432"
+set "DSH_HOME=%ROOT%dsh-home"
+set "ELECTRON_RUN_AS_NODE="
+
+rem --- P0-1: 首次启动自举出厂种子（7 Bot + 1 群）；已有团队绝不覆盖 ---
+if not exist "%DSH_HOME%\bot\state.json" (
+  if exist "%ROOT%dsh-home-seed\bot\state.json" (
+    echo [pdstz] first run: seeding factory Bot team from dsh-home-seed...
+    if not exist "%DSH_HOME%\bot" mkdir "%DSH_HOME%\bot"
+    copy /Y "%ROOT%dsh-home-seed\bot\state.json" "%DSH_HOME%\bot\state.json" >nul
+    echo seeded> "%DSH_HOME%\.seeded"
+  )
+)
+
+rem --- P1-4b: 会话 cwd 复位（把旧 cwd 的会话统一到当前 workspace；幂等）---
+set "NODE=%ROOT%resources\runtime\primary-runtime\dependencies\node\bin\node.exe"
+if exist "%NODE%" if exist "%ROOT%tools\fix-session-cwd.mjs" "%NODE%" "%ROOT%tools\fix-session-cwd.mjs" "%DSH_HOME%" "%DSH_HOME%\bot\workspace" >nul 2>&1
 
 if exist "%PGROOT%\bin\pg_ctl.exe" (
   if not exist "%PGDATA%\PG_VERSION" (
@@ -23,7 +39,6 @@ if exist "%PGROOT%\bin\pg_ctl.exe" (
   )
 )
 
-set "ELECTRON_RUN_AS_NODE="
 "%ROOT%pdstz.exe" %*
 set "code=!ERRORLEVEL!"
 if "!code!"=="0" exit /b 0
