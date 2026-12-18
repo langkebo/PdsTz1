@@ -29,32 +29,51 @@ import { once } from 'node:events';
 import crypto from 'node:crypto';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-// 本脚本会放在两个位置（仓库 scripts/ 与旧 pdstz 根 scripts/），按是否存在 output/ 自动定位 pdstz 根：
-//   <pdstz 根>\PdsTz\PdsTz\scripts  → 上三级
-//   <pdstz 根>\scripts              → 上一级
+// 布局兼容（P2-10）：
+//   ① 旧布局：<pdstz 根>\PdsTz\PdsTz\scripts（仓库）+ <pdstz 根>\output\pdstz-stage（stage）
+//   ② 合并布局（D:\PdsTz）：项目根 = 包根 = 仓库根，脚本在 <根>\scripts，无 output/ 目录，
+//      直接用「包根」当 stage 来打包（排除开发资产）。
 const _up3 = path.resolve(HERE, '..', '..', '..');
 const _up1 = path.resolve(HERE, '..');
-const PDSTZ_ROOT = fs.existsSync(path.join(_up3, 'output')) ? _up3
+const isMergedLayout = fs.existsSync(path.join(_up1, 'pdstz.exe')) && !fs.existsSync(path.join(_up1, 'output'));
+// 合并布局下 PDSTZ_ROOT 就是「包根」（_up1）；否则沿用旧的三级定位
+const PDSTZ_ROOT = isMergedLayout ? _up1
+  : fs.existsSync(path.join(_up3, 'output')) ? _up3
   : fs.existsSync(path.join(_up1, 'output')) ? _up1
   : _up3;
-const OUT_DIR = path.join(PDSTZ_ROOT, 'output');
+const OUT_DIR = isMergedLayout ? path.join(PDSTZ_ROOT, 'dist') : path.join(PDSTZ_ROOT, 'output');
 
 const getValue = (name, dflt) => {
   const i = process.argv.indexOf(`--${name}`);
   return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : dflt;
 };
 
-// 默认 stage 用新重构的便携目录；输出名避开与原始 pdstz.exe 同名（旧 DRT 时代产物仍留在 output/pdstz.exe）。
-const STAGE = path.resolve(getValue('stage', path.join(OUT_DIR, 'pdstz-stage')));
+// 默认 stage：旧布局用 output/pdstz-stage；合并布局用包根本身。
+const STAGE = path.resolve(getValue('stage', isMergedLayout ? PDSTZ_ROOT : path.join(OUT_DIR, 'pdstz-stage')));
 const OUT_EXE = path.resolve(getValue('out', path.join(OUT_DIR, 'PdsTz-Portable.exe')));
 // stub 用 7zsfxmm 的 7zsd_All_x64.sfx（Installer 版，支持 RunProgram 自动运行；
-// 官方 7z.sfx 是纯解压桩，不解析 RunProgram）。已落盘在 vendor/sfx/。
+// 官方 7z.sfx 是纯解压桩，不解析 RunProgram）。已落盘在 assets-vendor/sfx/。
 const SFX_STUB = path.resolve(getValue('sfx', path.join(PDSTZ_ROOT, 'assets-vendor', 'sfx', '7zsd_All_x64.sfx')));
 const SEVENZ = path.resolve(getValue('7z', 'H:/RE_Tools/bin/7-Zip/7z.exe'));
 const LEVEL = getValue('level', '3');
 const WORK = path.join(OUT_DIR, '_sfx-build');
 const ARCHIVE = path.join(WORK, 'pdstz.7z');
 const CONFIG = path.join(WORK, 'sfx-config.txt');
+
+// 合并布局打包时排除的「开发资产 / 运行态数据 / 临时目录」——它们不该进分发包。
+// （旧布局的 stage 是 setup-stage.ps1 生成的精简目录，无需排除。）
+const MERGED_EXCLUDES = [
+  'web', 'components', 'assets-vendor', 'reference', 'docs', 'scripts', 'tools', 'node_modules',
+  '.git', '.github', 'data', 'dsh-home', 'dsh-home-seed', 'pgdata', 'dist', '_sfx-build',
+  'start-dsh.bat', 'start-pdstz.bat', 'run-hidden.vbs', 'precheck-install.exe', 'precheck-install.ps1',
+  'README-WORKSPACE.md', 'MANIFEST.json', 'pdstz.exe~', '4…最多',
+  // 运行态日志/数据（运行中被占用会导致 7z 打包失败，且不该进包）
+  'c2/winsvc-server.log', 'c2/listeners.json', 'c2/agents.json', 'c2/uploads', 'c2/www/uploads',
+  // 凭据（含开发机管理员密码，分发卫生 §5.2 要剔除）
+  'mcp-servers/pentrack/.drt_config.json', 'resources/pentrack/.drt_config.json',
+  '.credentials.yaml',
+  // dsh-home 下的运行态；但 dsh-home 整目录被排除，客户首次启动会用 dsh-home-seed 自举。
+];
 
 // 归档内顶层目录名：解压到 EXE 同目录后得到 pdstz\ 子目录
 const TOP_DIRNAME = 'pdstz';
@@ -100,7 +119,12 @@ console.log(`[pdstz-exe] compressing ${STAGE} -> ${ARCHIVE} (mx=${LEVEL}, mf=off
 // ARM64 BCJ 过滤器（本机 7-Zip 24.09 的默认启发式），7z.sfx stub（x86）不支持 → 双击报
 // "7-Zip: Unsupported method"。纯 LZMA2 可被 stub 正常解压。
 const stageBase = path.basename(STAGE);
-execFileSync(SEVENZ, ['a', '-t7z', `-mx=${LEVEL}`, '-mf=off', '-y', ARCHIVE, stageBase], {
+// 合并布局：把开发资产/运行态/临时目录排除在归档之外（7z -xr!<pattern> 递归排除）。
+const sevenArgs = ['a', '-t7z', `-mx=${LEVEL}`, '-mf=off', '-y', ARCHIVE, stageBase];
+if (isMergedLayout) {
+  for (const ex of MERGED_EXCLUDES) sevenArgs.push('-xr!' + path.join(stageBase, ex));
+}
+execFileSync(SEVENZ, sevenArgs, {
   cwd: path.dirname(STAGE),
   stdio: 'inherit',
   windowsHide: false,

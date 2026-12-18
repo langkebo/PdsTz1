@@ -27,6 +27,9 @@ rem --- P1-4b: 会话 cwd 复位（把旧 cwd 的会话统一到当前 workspace
 set "NODE=%ROOT%resources\runtime\primary-runtime\dependencies\node\bin\node.exe"
 if exist "%NODE%" if exist "%ROOT%tools\fix-session-cwd.mjs" "%NODE%" "%ROOT%tools\fix-session-cwd.mjs" "%DSH_HOME%" "%DSH_HOME%\bot\workspace" >nul 2>&1
 
+rem --- P2-12: 让市场安装器能找到 pnpm（profile/node_modules/pnpm → 随包 pnpm 联接；幂等）---
+if exist "%NODE%" if exist "%ROOT%scripts\fix-pnpm-link.mjs" "%NODE%" "%ROOT%scripts\fix-pnpm-link.mjs" >nul 2>&1
+
 rem --- P1-5: 出站强制代理池引擎服务化（DSH 的 dsh-drt-proxy 依赖 :19991；未监听则拉起）---
 set "POOLPY=%ROOT%resources\runtime\primary-runtime\dependencies\python\python.exe"
 set "POOLENGINE=%ROOT%resources\proxy-pool\pool-engine.py"

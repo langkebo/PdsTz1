@@ -65,6 +65,7 @@ for (const sc of [
   'patch-dsbot-dsh030.mjs',
   'patch-dsh-pentest-dsh030.mjs',
   'sanitize-seed.mjs',
+  'fix-pnpm-link.mjs',
 ]) {
   const script = path.join(rootDir, 'scripts', sc)
   if (!fs.existsSync(script)) {
