@@ -62,17 +62,27 @@ const CONFIG = path.join(WORK, 'sfx-config.txt');
 
 // 合并布局打包时排除的「开发资产 / 运行态数据 / 临时目录」——它们不该进分发包。
 // （旧布局的 stage 是 setup-stage.ps1 生成的精简目录，无需排除。）
-const MERGED_EXCLUDES = [
+//
+// ⚠️ 7z 的 `-xr!pattern` 是「递归匹配任意层级」，`-x!pattern` 只匹配给定相对路径（精确）。
+//    所以「顶层开发资产」必须用 -x!（否则 -xr!node_modules 会把 dsh-home/profiles/desktop/node_modules 也干掉——实测踩坑）；
+//    「运行态子目录」用 -xr!（要连带其下所有文件）。
+const MERGED_EXCLUDE_EXACT = [
   'web', 'components', 'assets-vendor', 'reference', 'docs', 'scripts', 'tools', 'node_modules',
-  '.git', '.github', 'data', 'dsh-home', 'dsh-home-seed', 'pgdata', 'dist', '_sfx-build',
+  '.git', '.github', 'data', 'dsh-home-seed', 'pgdata', 'dist', '_sfx-build',
   'start-dsh.bat', 'start-pdstz.bat', 'run-hidden.vbs', 'precheck-install.exe', 'precheck-install.ps1',
   'README-WORKSPACE.md', 'MANIFEST.json', 'pdstz.exe~', '4…最多',
+];
+const MERGED_EXCLUDE_RECURSIVE = [
   // 运行态日志/数据（运行中被占用会导致 7z 打包失败，且不该进包）
   'c2/winsvc-server.log', 'c2/listeners.json', 'c2/agents.json', 'c2/uploads', 'c2/www/uploads',
   // 凭据（含开发机管理员密码，分发卫生 §5.2 要剔除）
   'mcp-servers/pentrack/.drt_config.json', 'resources/pentrack/.drt_config.json',
   '.credentials.yaml',
-  // dsh-home 下的运行态；但 dsh-home 整目录被排除，客户首次启动会用 dsh-home-seed 自举。
+  // dsh-home：保留 profiles/vendor/bootstrap/skills（DSH 运行必需），只排除「运行态」子目录。
+  // 注意：不能整目录排除 dsh-home —— 否则新机器缺 profiles（三个二开件/插件配置）会起不来 DSH 插件。
+  'dsh-home/userData', 'dsh-home/sessions', 'dsh-home/storages', 'dsh-home/bot',
+  'dsh-home/evidence', 'dsh-home/logs', 'dsh-home/coverage', 'dsh-home/fence',
+  'dsh-home/dsh-auth.json',
 ];
 
 // 归档内顶层目录名：解压到 EXE 同目录后得到 pdstz\ 子目录
@@ -119,10 +129,13 @@ console.log(`[pdstz-exe] compressing ${STAGE} -> ${ARCHIVE} (mx=${LEVEL}, mf=off
 // ARM64 BCJ 过滤器（本机 7-Zip 24.09 的默认启发式），7z.sfx stub（x86）不支持 → 双击报
 // "7-Zip: Unsupported method"。纯 LZMA2 可被 stub 正常解压。
 const stageBase = path.basename(STAGE);
-// 合并布局：把开发资产/运行态/临时目录排除在归档之外（7z -xr!<pattern> 递归排除）。
+// 合并布局：把开发资产/运行态/临时目录排除在归档之外。
+//   -x!  = 精确（只看该相对路径，不递归）  → 顶层开发资产/顶层 node_modules
+//   -xr! = 递归（任意层级匹配）           → 运行态子目录（dsh-home/userData 等）/ c2 日志 / 凭据
 const sevenArgs = ['a', '-t7z', `-mx=${LEVEL}`, '-mf=off', '-y', ARCHIVE, stageBase];
 if (isMergedLayout) {
-  for (const ex of MERGED_EXCLUDES) sevenArgs.push('-xr!' + path.join(stageBase, ex));
+  for (const ex of MERGED_EXCLUDE_EXACT) sevenArgs.push('-x!' + path.join(stageBase, ex));
+  for (const ex of MERGED_EXCLUDE_RECURSIVE) sevenArgs.push('-xr!' + path.join(stageBase, ex));
 }
 execFileSync(SEVENZ, sevenArgs, {
   cwd: path.dirname(STAGE),
