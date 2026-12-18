@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/langkebo/PdsTz1/config"
 )
 
 // ============================================================================
@@ -96,8 +98,11 @@ func deshellToken() string {
 //
 //	env PdsTz_DESHELL_HOME > <DSH home>/c2 > <BaseDir>/c2 > <BaseDir>/deshell
 func deshellHome() string {
-	if v := strings.TrimSpace(os.Getenv("PdsTz_DESHELL_HOME")); v != "" {
-		return v
+	if v := config.DesShellHome(); v != "" {
+		if fileExists(filepath.Join(v, "server_winsvc.exe")) {
+			return v
+		}
+		// 显式配置了但目录不完整，仍尝试其它候选
 	}
 	var cands []string
 	if dsh := strings.TrimSpace(os.Getenv("PdsTz_DSH_HOME")); dsh != "" {
@@ -105,7 +110,12 @@ func deshellHome() string {
 	}
 	if exe, err := os.Executable(); err == nil {
 		base := filepath.Dir(exe)
-		cands = append(cands, filepath.Join(base, "c2"), filepath.Join(base, "deshell"), filepath.Join(base, "..", "c2"))
+		cands = append(cands,
+			filepath.Join(base, "c2"),
+			filepath.Join(base, "deshell"),
+			filepath.Join(base, "..", "c2"),
+			filepath.Join(base, "..", "pdstz", "c2"),
+		)
 	}
 	for _, c := range cands {
 		if fileExists(filepath.Join(c, "server_winsvc.exe")) {
@@ -194,6 +204,9 @@ func (b *deshellBridge) start() DesShellStatus {
 	cmd := exec.Command(exe, args...)
 	cmd.Dir = home
 	cmd.Env = os.Environ()
+	if attr := hiddenWindowAttr(); attr != nil {
+		cmd.SysProcAttr = attr
+	}
 	// 把子进程输出落到运行目录的 winsvc-server.log（bin 自己也会写同名日志；
 	// 这里重定向 stdout/stderr 是为了避免子进程拿到无效控制台句柄后秒退）。
 	logPath := filepath.Join(home, "winsvc-server.log")

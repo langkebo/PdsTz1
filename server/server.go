@@ -334,6 +334,16 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 			}
 		}()
 	}
+	// DesShell C2 自动拉起（与 DSH 同策略：显式开启才自动，失败只记日志）。
+	if config.DesShellAutoStart() && deshellHome() != "" {
+		go func() {
+			if st := s.deshell.start(); st.Error != "" {
+				log.Printf("[deshell] 自动拉起失败: %s", st.Error)
+			} else if st.Running {
+				log.Printf("[deshell] 已自动拉起 C2 面板（port=%d）", st.Port)
+			}
+		}()
+	}
 	s.ensureProxySupervisor()
 	s.proxyPoolWG.Add(1)
 	go func() { defer s.proxyPoolWG.Done(); s.runProxyPoolSupervisor(s.ctx) }()

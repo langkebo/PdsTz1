@@ -278,6 +278,9 @@ func (b *dshBridge) start() DSHStatus {
 	// 启动 DSH：清掉 ELECTRON_RUN_AS_NODE（否则 Electron 会当普通 Node 静默退出）
 	cmd := exec.Command(exe)
 	cmd.Dir = home
+	if attr := hiddenWindowAttr(); attr != nil {
+		cmd.SysProcAttr = attr
+	}
 	env := os.Environ()
 	filtered := make([]string, 0, len(env))
 	for _, kv := range env {

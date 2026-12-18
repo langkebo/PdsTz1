@@ -39,11 +39,21 @@ type DSH struct {
 	AutoStart bool `json:"dsh_auto_start"`
 }
 
+// DesShell 是 DesShell（C2，server_winsvc.exe）的接入配置。
+// 留空时按环境变量 PdsTz_DESHELL_HOME > <DSH home>/c2 > <BaseDir>/c2 > 自动探测。
+type DesShell struct {
+	// Home 是 DesShell 运行目录（含 server_winsvc.exe 与 www/）。为空表示自动探测。
+	Home string `json:"home"`
+	// AutoStart 为 true 时，后端启动后自动拉起 C2 面板（默认 false：手动/点按钮）。
+	AutoStart bool `json:"auto_start"`
+}
+
 // Config is the on-disk config file shape.
 type Config struct {
 	Database Database `json:"database"`
 	SkillDir string   `json:"skill_dir"`
 	DSH      DSH      `json:"dsh"`
+	DesShell DesShell `json:"deshell"`
 }
 
 // BaseDir is the directory that anchors all runtime artifacts (config.json and
@@ -202,6 +212,26 @@ func DSHAutoStart() bool {
 		return parseBool(v)
 	}
 	return Load().DSH.AutoStart
+}
+
+// DesShellHome 返回 DesShell 运行目录（含 server_winsvc.exe 与 www/）：
+//
+//	env PdsTz_DESHELL_HOME > config file (deshell.home) > "" (自动探测)
+func DesShellHome() string {
+	if v := strings.TrimSpace(os.Getenv("PdsTz_DESHELL_HOME")); v != "" {
+		return v
+	}
+	return strings.TrimSpace(Load().DesShell.Home)
+}
+
+// DesShellAutoStart 返回是否在后端启动后自动拉起 DesShell C2 面板。
+//
+//	env PdsTz_DESHELL_AUTOSTART(1/true/yes/on) > config file (deshell.auto_start) > false
+func DesShellAutoStart() bool {
+	if v := strings.TrimSpace(os.Getenv("PdsTz_DESHELL_AUTOSTART")); v != "" {
+		return parseBool(v)
+	}
+	return Load().DesShell.AutoStart
 }
 
 func parseBool(v string) bool {
