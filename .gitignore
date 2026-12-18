@@ -70,3 +70,44 @@ Thumbs.db
 
 # 本地截图/临时产物（用户或工具生成）
 /截图/
+
+# ===== PdsTz 便携运行时（随包分发，不入 git；由 build/stage 脚本生成）=====
+/PdsTzTeam.exe
+/Desbot.exe
+/resources/
+/dsh-home/
+/dsh-home-seed/
+/c2/
+/pg/
+/pgdata/
+/tools/
+/locales/
+/09-docs/
+/*.pak
+/*.dll
+/icudtl.dat
+/snapshot_blob.bin
+/v8_context_snapshot.bin
+/version
+/vk_swiftshader_icd.json
+/LICENSE.electron.txt
+/LICENSES.chromium.html
+/README-CLEAN.md
+/README-INSTALL.txt
+/README-LITE.md
+/README-PORTABLE.md
+/VERSION-DSBOT.txt
+/VERSION-LITE.txt
+/run-hidden.vbs
+/precheck-install.exe
+/precheck-install.ps1
+/start-dsh.bat
+/start-pdstz.bat
+/start-all.bat
+/start.bat
+!README.md
+!README_EN.md
+
+# 大体积开发资产（可选入库；不入库也不影响运行，仅影响重打包/复刻）
+/assets-vendor/
+/components/
