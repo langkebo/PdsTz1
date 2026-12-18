@@ -1,8 +1,9 @@
 # DS-Bot 二开版 · 群组与 Bot 预设
 
-> 版本：2026-11-19
+> 版本：2026-11-19（**2026-12-19 起已实施并升至 DSH `0.3.0-rc.4`，见文末「附：0.3.0 现状」**）
 > 数据来源：参考环境 `192.168.80.135` 的 `/opt/dsh-plugins/bot-state/state.json`（168,009 B，实测导出）
 > 目标：说清"预设 = 机器人群组"是什么、怎么建、怎么随交付包出厂
+> ⚠️ 正文 §1–§9 为 0.2.1 历史基线；预设 schema 未变，出厂种子/洗数据/二开 Bot 的现状以文末 §10 为准。
 
 ---
 
@@ -269,3 +270,20 @@ sudo cp /opt/dsh-plugins/bot-state/state.json /tmp/state.json
 | `everyone` 成本 | 每个成员每轮都跑模型，人多时费用线性上涨 |
 | Bot `instructions` 无版本管理 | 改动即生效，建议纳入 git |
 | 团队迁移 | 必须洗 id，不能直接拷 `state.json` |
+
+---
+
+## 10. 附：0.3.0 现状（2026-12-19）
+
+> 正文 §1–§9 为 2026-11-19 基线；当前 `D:\PdsTz` 已升级 DSH `0.3.0-rc.4`，本节只列与预设/种子相关的现状，完整差异见 [`现状-0.3.0.md`](现状-0.3.0.md)。
+
+| 项 | 0.2.1 基线 | 0.3.0 现状 |
+|---|---|---|
+| 预设立场的 schema | Bot 10 字段 / 群 12 字段（§2） | **未变**（`dsh-home/bot/state.json` 仍按该 schema 读写） |
+| 出厂种子 | §6 设计完成、**未实施** | ✅ 已实施：出厂种子在 `dsh-home-seed/bot/state.json`（洗过数据：无 clientId、相对路径）；`start-all.bat` 检测 `dsh-home/bot/state.json` 不存在才复制（已有团队绝不覆盖，幂等），后端 `ensureDSHSeed` 做等价兜底 |
+| 洗数据四件事（§6.3） | 设计要求 | ✅ `scripts/sanitize-seed.mjs` 固化；自检 `seed_drift` 校验「无死引用 / 无漂移」通过 |
+| 运行态旧会话 cwd | — | `tools/fix-session-cwd.mjs` 启动时把旧 cwd 会话复位到 `dsh-home\bot\workspace` |
+| 7 个 Bot + 1 群（§3/§4 参考预设） | 参考预设 | ✅ 已成为出厂团队（`state.json`，`team_bots_seed.go` 落库 5 人格 + `team_rules_v1` 追加 TEAM_RULES 到 5 个团队 Bot prompt） |
+| 二开专门 Bot | 无 | ✅ 新增 3 个：`team_dev_lead` / `team_dev_dsh` / `team_dev_app`（`db/team_bots_dev_seed.go`，标记 `team_bots_dev_v1`），agents 表 15→18；前端角色徽标 + i18n（`messages.ts`） |
+| 本地最小示例（§7，3 Bot + admin 群） | 本地实验 | 仍为非交付示例，未进种子 |
+| 团队迁移必须洗 id（§9） | 边界 | 仍然成立：换机迁移团队必须由 `sanitize-seed.mjs` 洗 id |

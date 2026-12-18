@@ -1,9 +1,11 @@
 # DS-Bot 二开版 · 技术介绍
 
-> 版本：2026-11-19 交付版
+> 版本：2026-11-19 交付版（**2026-12-19 起基线已升至 DSH Desktop `0.3.0-rc.4`，见「附：0.3.0 现状」**）
 > 基线：DSH Desktop `0.2.1-rc.2`（`app.asar` sha256 `37554CD7…`）+ DS-Bot `0.3.1`
 > 定位：在 **DSH 底座 + DS-Bot 团队机制** 之上，补齐"能干活"的三件基础设施（资产覆盖、代理池、指纹闸），
 > 并把 DRT 相关的观测面接进同一个界面。
+
+> ⚠️ **文档基准说明**：下文正文（§0–§7）仍按 0.2.1-rc.2 的实测写成，属历史基线；当前 `D:\PdsTz` 已升级到 0.3.0-rc.4 并打了补丁，**以文末「附：0.3.0 现状」为准**（完整差异见 `docs/现状-0.3.0.md`）。
 
 ---
 
@@ -328,3 +330,28 @@ Socks5     103.102.5.27
 | `poc/console-structure.test.mjs` | 20/20 | DOM 结构 + 懒加载接线（含负控） |
 | `poc/logo-plugin.test.mjs` | 6/6 | 品牌座替换、员工卡零改动（含负控 3/6 红） |
 | `poc/fpguard.test.mjs` | 8/8 | 干净放行、本机留痕放行、三类泄漏拦截 |
+
+---
+
+## 8. 附：0.3.0 现状（2026-12-19，当前生效）
+
+> 本节是 0.3.0-rc.4 升级后的现状快照；正文 §0–§7 为 0.2.1 历史基线。
+> 完整差异与补丁清单见 [`现状-0.3.0.md`](现状-0.3.0.md)；未完成项见 [`优化方案-2026-12-18.md`](优化方案-2026-12-18.md)。
+
+| 方面 | 0.2.1-rc.2（正文基线） | 0.3.0-rc.4 现状（已打补丁） |
+|---|---|---|
+| 首启鉴权 | `?token=` launch token | `dsh-desktop-session` cookie；补 `PDSTZ_NOAUTH_V1` + `PDS_AUTH_COOKIE_V1`（`dsh-home/dsh-auth.json`） |
+| 全局钩子 | 旧 `vault-strip` 钩子 | 已剥除（`PDSTZ_NOAUTH_STRIPPED`），改为 asar 内生命周期补丁 |
+| 子进程 runner | Win32 Job runner 正常 | 0.3.0 的 Job runner 在部分机器 exit 5 → `windowsJobUnavailable` 粘滞位 + `DSH_WINDOWS_JOB_RUNNER=0` 降级 + `PDS_RUNNER_STDERR_V1` |
+| PTC 运行时 | — | `cordis.patch.yml` `ptc-runtime` 改用随包 `node.exe` + `dsh-home/ptc-bootstrap/process.js` |
+| 插件兼容校验 | 看 `peerDependencies` | 有 `engines.dsh` 就只认它 → `dsh-pentest` 加 `engines.dsh`（`patch-dsh-pentest-dsh030.mjs`） |
+| ToolsService | `ctx.tools.schemas()` | 已移除 → `ds-bot` 加 `dsBotToolNames()`（`patch-dsbot-dsh030.mjs`） |
+| 便携隔离 | 读写 `~/.dsh` / 宿主 userData | `PDSTZ_PORTABLE_USERDATA_V1`（`dsh-home/userData`）+ `resolveDshHome` 默认 `dsh-home` |
+| 出厂种子 | §6 设计完成未实施 | `start-all.bat` + 后端 `ensureDSHSeed` 双路径首启复制（已洗数据，幂等不覆盖）；`seed_drift` 自检通过 |
+| 代理池 | 裸进程（§6「引擎服务化未做」） | `start-all.bat` 按需拉起 `pool-engine.py :19991`；**L1 注入**已做（`dsh-drt-proxy-inject` 给 pwsh/bash 前缀 `HTTP_PROXY`）；**L3 内核围栏仍待 Linux** |
+| 市场安装器 | 依赖随包 pnpm | `fix-pnpm-link.mjs` 建 junction；`resolveDshEntry` 修 argv[1] 非 bin.js 的入口识别（`failed 0`） |
+| 启动自检 | 无 | `GET /api/dsh/selfcheck` 7 项 checks + `runner`/`DSH` 运行检查，`overall=ok`（`data/selfcheck.json`） |
+| 后端守护 | 无 | `server/dsh_guard.go` 20s 探测 + 退避重拉 |
+| 当前进程 | — | DSH `:43110`（`PdsTzTeam.exe` ×6）/ DRT `drt-lite.exe :3573` / C2 `server_winsvc.exe :8095/:8084` / PG `:5432` / 后端 `:8787/:8080/:8788` / 代理池按需 `:19991`（详见 `开发方案.md` §2.3） |
+| 团队与二开 Bot | §6 的 7 个 Bot + 1 群 | 7 个原团队 Bot + 3 个二开专门 Bot（`team_dev_lead` / `team_dev_dsh` / `team_dev_app`，标记 `team_bots_dev_v1`），agents 15→18 |
+| 自改进周期 | — | `scripts/dev-eval.mjs`（8/8 门禁）+ `dev-improve.mjs` + `docs/dev-archive.jsonl`（genid 1-6）；automation「PdsTz 二开自改进周期」每日 09:00 |
