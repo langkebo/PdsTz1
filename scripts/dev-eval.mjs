@@ -54,8 +54,8 @@ results.push(run('go-vet', GO, ['vet', './config/', './server/', './cmd/pdstz'])
 results.push(run('go-build', GO, ['build', '-tags', 'embedui', '-o', 'pdstz.exe', './cmd/pdstz'], { timeout: 300000 }))
 results.push(
   run('go-test', GO, [
-    'test', './server/',
-    '-run', 'TestEnsureDSHSeed|TestStaticCheckSeedAndDrift|TestStaticCheckVendorTgz|TestStaticCheckPentest030|TestEnvWithoutElectronRunAsNode',
+    'test', './server/', './db/',
+    '-run', 'TestEnsureDSHSeed|TestStaticCheckSeedAndDrift|TestStaticCheckVendorTgz|TestStaticCheckPentest030|TestEnvWithoutElectronRunAsNode|TestTeamDevBotSeedsShape',
     '-count=1',
   ])
 )

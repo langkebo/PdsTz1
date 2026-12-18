@@ -103,6 +103,10 @@ const TEAM_BOT_ROLE_KEYS: Record<string, string> = {
   team_web: "teamBots.roleWeb",
   team_intel: "teamBots.roleIntel",
   team_record: "teamBots.roleRecord",
+  // P2-13c：二开/维护专门 Bot（开发态专用；不混入出厂 7 Bot 渗透预设）
+  team_dev_lead: "teamBots.roleDevLead",
+  team_dev_dsh: "teamBots.roleDevDsh",
+  team_dev_app: "teamBots.roleDevApp",
 };
 
 // Which agent groups the user has collapsed in the left rail. Persisted so the

@@ -514,6 +514,9 @@ export const messages = {
   "teamBots.roleWeb": ["打点", "Web entry"],
   "teamBots.roleIntel": ["内网", "Internal"],
   "teamBots.roleRecord": ["记录", "Record"],
+  "teamBots.roleDevLead": ["二开主控", "Dev lead"],
+  "teamBots.roleDevDsh": ["DSH 层二开", "DSH dev"],
+  "teamBots.roleDevApp": ["后端+前端二开", "App dev"],
 
   // ── 信息收集（FOFA/ZoomEye/Quake/Shodan，截图 2f45834c / f0b36d62）──
   "nav.recon": ["信息收集", "Recon"],

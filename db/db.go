@@ -180,6 +180,9 @@ func Open(dsn string) (*DB, error) {
 		if err := d.seedTeamRules(); err != nil {
 			return fmt.Errorf("seed team rules: %w", err)
 		}
+		if err := d.seedTeamDevBots(); err != nil {
+			return fmt.Errorf("seed team dev bots: %w", err)
+		}
 		return nil
 	})
 	if err != nil {
