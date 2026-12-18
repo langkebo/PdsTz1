@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### 打包：PdsTz 便携 stage 生成脚本
+
+- **新增 `scripts/setup-stage.ps1`**（+ `scripts/run-hidden.vbs`）：生成全新的 PdsTz 便携运行目录 `output/pdstz-stage`（约 225 MB / 2272 文件）——`pdstz.exe` + `skills/`（90 个）+ `configs/` + `mcp-servers/`（排除 `__pycache__`/`*.pyc`/运行期 `.drt_config.json`/`pentrack.db`）+ `c2/`（DesShell）+ 裁剪后的便携 PostgreSQL 17（`pg/bin` 仅 postgres/pg_ctl/initdb + 必要 DLL，`pg/share` 去 locale）+ 便携 `config.json`（PG 55432、skill_dir 相对、`dsh.dsh_home` 指向外部 DSH 目录）+ `start.bat`（经 `run-hidden.vbs` 隐藏黑窗；首次自动 initdb，未监听则 `pg_ctl start`，再守护启动 `pdstz.exe`）+ `README-portable.txt`。
+- `start.bat` 以 GBK(cp936) 写盘（不带 chcp）：Windows cmd 默认代码页下中文注释/提示不会因 UTF-8 多字节边界截断而报错。
+- 旧 DRT 时代 stage（`output/pdstz`）保持不动；本脚本拒绝把 OutDir 指到它。
+- 实测：`PDSTZ_QUIET=1 start.bat` 首启自动 initdb 并在 `:55432` 起便携 PG，`pdstz.exe` 监听 `:8787`（+ `:8080` 兼容），`/api/health` 200；`/api/mcp` 种子 8 项（含 chrome/ida），`/api/skills`、`/api/settings`、`/api/coverage/overview`、`/api/dsh/status` 均 200。
+
 ### 开发方案 §2.2 未完成项收尾
 
 - **数据双写增强（探索图 → 平台）**：`db/exploration_doublewrite.go` 新增 `SyncTaskExplorationToPlatform`（任务→`dsh_projects`「任务#<id>」、已确认 fact→`dsh_project_facts` + `derived_from` 边→`dsh_project_fact_edges`、漏洞/任务 findings→`findings.project_id`、锚定资产→`dsh_project_assets`，幂等）；任务终态（done/failed/timeout）异步触发，另提供 `POST /api/tasks/{id}/sync-platform` 手动补齐；新增 `db/exploration_doublewrite_test.go`。
