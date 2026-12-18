@@ -134,6 +134,24 @@ func Load() Config {
 	return c
 }
 
+// ResolveConfiguredPath 把 config.json 里的路径解析为绝对路径：
+//
+//	绝对路径 → 原样返回；
+//	相对路径 → 相对可执行文件所在目录（BaseDir()）解析，而不是当前工作目录。
+//
+// 这样整包拷到任意盘/目录后，config.json 里写 "dsh-home/..." 这类相对路径依然成立，
+// 不依赖启动时的 CWD（双击 / 计划任务 / 快捷方式启动都一致）。
+func ResolveConfiguredPath(p string) string {
+	p = strings.TrimSpace(p)
+	if p == "" {
+		return ""
+	}
+	if filepath.IsAbs(p) {
+		return p
+	}
+	return filepath.Join(BaseDir(), p)
+}
+
 // SkillDir returns the skill root directory with precedence:
 //
 //	env PdsTz_SKILL_DIR  >  config file (skill_dir)  >  BaseDir()/skills
@@ -144,7 +162,7 @@ func SkillDir() string {
 	if v := strings.TrimSpace(os.Getenv("PdsTz_SKILL_DIR")); v != "" {
 		d = v
 	} else if v := strings.TrimSpace(Load().SkillDir); v != "" {
-		d = v
+		d = ResolveConfiguredPath(v)
 	} else {
 		d = filepath.Join(BaseDir(), "skills")
 	}
@@ -156,13 +174,15 @@ func SkillDir() string {
 //
 //	env PdsTz_DSH_HOME > config file (dsh.dsh_home) > "" (未接入)
 //
+// config 中的相对路径按可执行文件所在目录解析（见 ResolveConfiguredPath），
+// 便于整包拷贝到任意盘/目录后直接运行。
 // 空串表示未配置 DSH 内核，后端照常运行（DSH 是可选增强，不阻塞主链路）。
 func DSHHome() string {
 	if v := strings.TrimSpace(os.Getenv("PdsTz_DSH_HOME")); v != "" {
 		return v
 	}
 	if v := strings.TrimSpace(Load().DSH.Home); v != "" {
-		return v
+		return ResolveConfiguredPath(v)
 	}
 	return ""
 }
@@ -217,11 +237,13 @@ func DSHAutoStart() bool {
 // DesShellHome 返回 DesShell 运行目录（含 server_winsvc.exe 与 www/）：
 //
 //	env PdsTz_DESHELL_HOME > config file (deshell.home) > "" (自动探测)
+//
+// config 中的相对路径按可执行文件所在目录解析（见 ResolveConfiguredPath）。
 func DesShellHome() string {
 	if v := strings.TrimSpace(os.Getenv("PdsTz_DESHELL_HOME")); v != "" {
 		return v
 	}
-	return strings.TrimSpace(Load().DesShell.Home)
+	return ResolveConfiguredPath(Load().DesShell.Home)
 }
 
 // DesShellAutoStart 返回是否在后端启动后自动拉起 DesShell C2 面板。

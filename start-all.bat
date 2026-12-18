@@ -2,12 +2,14 @@
 setlocal enabledelayedexpansion
 rem PdsTz one-click full launcher (backend + PG + DSH desktop + C2)
 rem Backend pdstz.exe auto-starts DSH kernel (PdsTzTeam.exe) and C2 (server_winsvc.exe)
+rem Portable: all paths are relative to this script's directory (no hardcoded drive).
 title PdsTz
 cd /d "%~dp0"
 
 set "ROOT=%~dp0"
-set "PGROOT=I:/REA/pdstz/output/pdstz-stage/pg"
-set "PGDATA=I:/REA/pdstz/output/pdstz-local-pg"
+rem Portable PostgreSQL binaries + data live inside this package (pg\ and pgdata\).
+set "PGROOT=%ROOT%pg"
+set "PGDATA=%ROOT%pgdata"
 set "PGPORT=5432"
 
 if exist "%PGROOT%\bin\pg_ctl.exe" (
