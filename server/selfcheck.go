@@ -108,10 +108,13 @@ func (s *Server) runSelfcheckAsync() {
 			}
 			time.Sleep(1500 * time.Millisecond)
 		}
-		// 桌面主进程写完认证 cookie（dsh-auth.json）在网关端口就绪之后稍晚；
-		// 等它出现再跑 RPC 自检，避免首查 401。
-		for i := 0; i < 20; i++ {
-			if dshAuthCookie() != "" {
+		// 桌面主进程写完认证 cookie（dsh-auth.json）在网关端口就绪之后稍晚，
+		// 且重启后旧 cookie 文件仍在（内容已过期）。所以要求 cookie 文件「新鲜」：
+		// 文件不存在、或 mtime 早于本次 DSH 就绪时刻（容差 5s）都继续等，
+		// 避免用上一实例的旧 cookie 发起首查 401。
+		readyAt := time.Now()
+		for i := 0; i < 40; i++ {
+			if dshAuthCookieFresh(readyAt) {
 				break
 			}
 			time.Sleep(500 * time.Millisecond)
@@ -207,6 +210,23 @@ func dshAuthCookie() string {
 		return ""
 	}
 	return strings.TrimSpace(m.Cookie)
+}
+
+// dshAuthCookieFresh 判断 dsh-auth.json 是否由「本次」DSH 实例写入：
+// 文件存在、内容非空、且 mtime 不早于 notBefore（容差 5s，避免时钟误差）。
+func dshAuthCookieFresh(notBefore time.Time) bool {
+	if dshAuthCookie() == "" {
+		return false
+	}
+	home := config.DSHHome()
+	if home == "" {
+		return false
+	}
+	fi, err := os.Stat(filepath.Join(home, "dsh-home", "dsh-auth.json"))
+	if err != nil {
+		return false
+	}
+	return !fi.ModTime().Before(notBefore.Add(-5 * time.Second))
 }
 
 // dshRPC 调一次 DSH 网关 RPC（POST /api/<method>），返回 http 状态与 body（截断）。
