@@ -1,0 +1,438 @@
+package server
+
+// ============================================================================
+// 启动自检（P0，2026-12-18）
+//
+// 背景：DSH 0.3.0-rc.4 内核的「本地子进程」通道（pwsh / glob / 终端）依赖
+// dsh-subprocess-local 的 Win32 Job runner。runner 失败（exit 5 / IPC 断开）时，
+// 工具调用会直接报错但面板无感知，用户只看到「子进程起不来」。
+//
+// 自检做三件事（不阻塞服务启动，DSH 就绪后后台跑一轮）：
+//   1. 静态检查：DSH 安装目录、app.asar 内已固化补丁的关键标记、ds-bot 0.3.0 适配；
+//   2. 运行检查：通过 DSH 网关 RPC 调 terminal/create → terminal/close 走一次真实
+//      的用户 shell 启动（底层即 ctx.subprocess.spawn，与 pwsh / glob 工具同一条通道），
+//      验证 subprocess-local 的 runner / 降级链工作正常；
+//   3. 结论写入 dataDir/selfcheck.json 并打印日志；经 /api/dsh/selfcheck 暴露给前端与
+//      排障脚本。
+// ============================================================================
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/langkebo/PdsTz1/config"
+)
+
+const (
+	selfcheckFile       = "selfcheck.json"
+	selfcheckRPCTimeout = 15 * time.Second
+	selfcheckWaitDSH    = 90 * time.Second
+)
+
+// SelfcheckItem 是单个检查项的结论。
+type SelfcheckItem struct {
+	OK       bool   `json:"ok"`
+	Detail   string `json:"detail,omitempty"`
+	Duration string `json:"duration,omitempty"`
+}
+
+// SelfcheckResult 是自检总结果，落盘 dataDir/selfcheck.json 并可由 /api/dsh/selfcheck 返回。
+type SelfcheckResult struct {
+	Overall string                   `json:"overall"` // ok | degraded | dirty | skipped
+	TS      string                   `json:"ts"`
+	DSH     SelfcheckItem            `json:"dsh"`
+	Runner  SelfcheckItem            `json:"runner"`
+	Checks  map[string]SelfcheckItem `json:"checks"` // 静态检查：安装目录 / asar 补丁 / ds-bot 适配
+	Notes   []string                 `json:"notes,omitempty"`
+}
+
+// selfcheckState 保存最近一次自检结果，供 HTTP 接口读取。
+type selfcheckState struct {
+	mu     sync.Mutex
+	done   chan struct{}
+	result *SelfcheckResult
+}
+
+func newSelfcheckState() *selfcheckState {
+	return &selfcheckState{done: make(chan struct{})}
+}
+
+func (st *selfcheckState) get() *SelfcheckResult {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.result
+}
+
+func (st *selfcheckState) set(r *SelfcheckResult) {
+	st.mu.Lock()
+	already := st.result != nil
+	st.result = r
+	st.mu.Unlock()
+	if !already {
+		close(st.done)
+	}
+}
+
+// runSelfcheckAsync 启动后台自检：等 DSH 就绪（最多 selfcheckWaitDSH），失败只记日志。
+func (s *Server) runSelfcheckAsync() {
+	if s.selfcheck == nil {
+		s.selfcheck = newSelfcheckState()
+	}
+	go func() {
+		deadline := time.Now().Add(selfcheckWaitDSH)
+		for {
+			if st := s.dsh.status(); st.Running && st.URL != "" {
+				break
+			}
+			if time.Now().After(deadline) {
+				r := &SelfcheckResult{
+					Overall: "dirty",
+					TS:      time.Now().Format(time.RFC3339),
+					DSH:     SelfcheckItem{OK: false, Detail: "等待 DSH 就绪超时(90s)，自检未执行"},
+					Checks:  map[string]SelfcheckItem{},
+				}
+				s.selfcheck.set(r)
+				s.saveSelfcheck(r)
+				log.Printf("[selfcheck] DSH 未在 90s 内就绪，自检未执行")
+				return
+			}
+			time.Sleep(1500 * time.Millisecond)
+		}
+		// 桌面主进程写完认证 cookie（dsh-auth.json）在网关端口就绪之后稍晚；
+		// 等它出现再跑 RPC 自检，避免首查 401。
+		for i := 0; i < 20; i++ {
+			if dshAuthCookie() != "" {
+				break
+			}
+			time.Sleep(500 * time.Millisecond)
+		}
+		r := s.runSelfcheck()
+		log.Printf("[selfcheck] overall=%s dsh=%v runner=%v", r.Overall, r.DSH.OK, r.Runner.OK)
+		for k, it := range r.Checks {
+			if !it.OK {
+				log.Printf("[selfcheck] %s: %s", k, it.Detail)
+			}
+		}
+		// 失败时把 runner / 子进程失败原因写入统一日志（/api/logs 可见），便于前端日志页展示。
+		if !r.Runner.OK {
+			log.Printf("[selfcheck] runner 失败: %s", r.Runner.Detail)
+		}
+		if len(r.Notes) > 0 {
+			log.Printf("[selfcheck] notes: %s", strings.Join(r.Notes, "; "))
+		}
+	}()
+}
+
+// runSelfcheck 执行一轮自检。
+func (s *Server) runSelfcheck() *SelfcheckResult {
+	r := &SelfcheckResult{
+		TS:      time.Now().Format(time.RFC3339),
+		Overall: "skipped",
+		Checks:  map[string]SelfcheckItem{},
+	}
+	home := config.DSHHome()
+	r.Checks["dsh_install"] = staticCheckDSHInstall(home)
+	r.Checks["asar_patches"] = staticCheckAsarPatches(home)
+	r.Checks["dsbot_dsh030"] = staticCheckDsbot030(home)
+
+	st := s.dsh.status()
+	if !st.Running || st.URL == "" {
+		r.Overall = "dirty"
+		r.DSH = SelfcheckItem{OK: false, Detail: "DSH 内核未运行，无法验证子进程通道"}
+		r.Notes = append(r.Notes, "dsh not running")
+		s.saveSelfcheck(r)
+		return r
+	}
+	runner, sessionID := selfcheckViaGateway(st.URL)
+	r.DSH = SelfcheckItem{OK: true, Detail: "DSH 网关 RPC 可达"}
+	r.Runner = runner
+	if sessionID != "" {
+		r.Notes = append(r.Notes, "probe session="+sessionID)
+	}
+	r.Overall = "ok"
+	for _, it := range r.Checks {
+		if !it.OK {
+			r.Overall = "degraded"
+		}
+	}
+	if !runner.OK && r.Overall == "ok" {
+		r.Overall = "degraded"
+	}
+	s.saveSelfcheck(r)
+	return r
+}
+
+// saveSelfcheck 把结果写入 dataDir/selfcheck.json（失败只记日志）并更新内存状态，
+// 供 /api/dsh/selfcheck 立即读到最新结果。
+func (s *Server) saveSelfcheck(r *SelfcheckResult) {
+	if s.selfcheck != nil && r != nil {
+		s.selfcheck.set(r)
+	}
+	if s.dataDir == "" || r == nil {
+		return
+	}
+	b, err := json.MarshalIndent(r, "", "  ")
+	if err != nil {
+		return
+	}
+	_ = os.WriteFile(filepath.Join(s.dataDir, selfcheckFile), b, 0o644)
+}
+
+// dshAuthCookie 读取桌面主进程持久化的 host 认证 cookie（dsh-auth.json）。
+// 0.3.0 的 loopback noauth 只放行「无 Origin / 本机 Origin」请求；我们带 Origin 头
+// 调网关 RPC，因此要带 cookie。文件不存在时返回空串。
+func dshAuthCookie() string {
+	home := config.DSHHome()
+	if home == "" {
+		return ""
+	}
+	b, err := os.ReadFile(filepath.Join(home, "dsh-home", "dsh-auth.json"))
+	if err != nil {
+		return ""
+	}
+	var m struct {
+		Cookie string `json:"cookie"`
+	}
+	if json.Unmarshal(b, &m) != nil {
+		return ""
+	}
+	return strings.TrimSpace(m.Cookie)
+}
+
+// dshRPC 调一次 DSH 网关 RPC（POST /api/<method>），返回 http 状态与 body（截断）。
+func dshRPC(baseURL, method string, args map[string]any) (int, string, error) {
+	if i := strings.Index(baseURL, "?"); i >= 0 {
+		baseURL = baseURL[:i]
+	}
+	body, _ := json.Marshal(map[string]any{
+		"type":    "client-request",
+		"rpcId":   fmt.Sprintf("selfcheck-%d", time.Now().UnixNano()),
+		"method":  method,
+		"payload": map[string]any{"args": args},
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), selfcheckRPCTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(baseURL, "/")+"/api/"+method, bytes.NewBuffer(body))
+	if err != nil {
+		return 0, "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if c := dshAuthCookie(); c != "" {
+		req.Header.Set("Cookie", c)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return 0, "", err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20)) // 4MB：session/list 等响应可能 >16KB
+	return resp.StatusCode, string(raw), nil
+}
+
+// selfcheckViaGateway 通过 DSH 网关做一次真实子进程验证：
+//  1) session/list 取一个可用会话（terminal/create 的 agentId 即 sessionId）；
+//  2) terminal/create 创建一个用户 shell —— 底层走 dsh-subprocess-local 的 spawn；
+//  3) terminal/close 关闭（幂等）。
+//
+// 返回 runner 检查项与探测用 sessionId。
+func selfcheckViaGateway(baseURL string) (SelfcheckItem, string) {
+	t0 := time.Now()
+	fail := func(msg string) (SelfcheckItem, string) {
+		return SelfcheckItem{OK: false, Detail: msg, Duration: time.Since(t0).Round(time.Millisecond).String()}, ""
+	}
+	code, body, err := dshRPC(baseURL, "session/list", map[string]any{"_request": map[string]any{}})
+	if err != nil {
+		return fail("session/list RPC 失败: " + err.Error())
+	}
+	if code != 200 {
+		return fail(fmt.Sprintf("session/list http %d: %s", code, truncate(body, 200)))
+	}
+	var list struct {
+		Result struct {
+			Value struct {
+				Items []struct {
+					SessionID      string `json:"sessionId"`
+					AgentAvailable bool   `json:"agentAvailable"`
+				} `json:"items"`
+			} `json:"value"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(body), &list); err != nil {
+		return fail("session/list 响应解析失败: " + err.Error())
+	}
+	sid := ""
+	for _, it := range list.Result.Value.Items {
+		if it.AgentAvailable && it.SessionID != "" {
+			sid = it.SessionID
+			break
+		}
+	}
+	if sid == "" {
+		return fail("session/list 为空，找不到可用会话（自检需要已有会话做 terminal/create）")
+	}
+
+	termID := fmt.Sprintf("selfcheck-%d", time.Now().Unix())
+	code, body, err = dshRPC(baseURL, "terminal/create", map[string]any{
+		"agentId": sid,
+		"request": map[string]any{"id": termID, "cols": 80, "rows": 24},
+	})
+	if err != nil {
+		return fail("terminal/create RPC 失败: " + err.Error())
+	}
+	createOK := code == 200 && strings.Contains(body, `"ok":true`) && strings.Contains(body, `"state":"running"`) && !strings.Contains(body, `"ok":false`)
+	// 无论成败都尝试关闭，避免残留终端
+	_, _, _ = dshRPC(baseURL, "terminal/close", map[string]any{"agentId": sid, "id": termID})
+	dur := time.Since(t0).Round(time.Millisecond).String()
+	if !createOK {
+		return SelfcheckItem{OK: false, Detail: fmt.Sprintf("terminal/create 失败 http %d: %s", code, truncate(body, 300)), Duration: dur}, sid
+	}
+	return SelfcheckItem{OK: true, Detail: "terminal/create 成功（子进程通道可用）", Duration: dur}, sid
+}
+
+func truncate(s string, n int) string {
+	s = strings.TrimSpace(s)
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "…"
+}
+
+func staticCheckDSHInstall(home string) SelfcheckItem {
+	if home == "" {
+		return SelfcheckItem{OK: false, Detail: "未配置 DSH 安装目录（PdsTz_DSH_HOME / dsh.dsh_home）"}
+	}
+	if !fileExists(filepath.Join(home, "PdsTzTeam.exe")) && !fileExists(filepath.Join(home, "DesRedTeam.exe")) {
+		return SelfcheckItem{OK: false, Detail: "找不到 Electron 主程序（PdsTzTeam.exe）: " + home}
+	}
+	if !fileExists(filepath.Join(home, "resources", "app.asar")) {
+		return SelfcheckItem{OK: false, Detail: "找不到 resources/app.asar: " + home}
+	}
+	return SelfcheckItem{OK: true, Detail: "DSH 安装目录 OK: " + home}
+}
+
+// staticCheckAsarPatches 读取 app.asar 的头，按补丁标记检查关键文件。
+func staticCheckAsarPatches(home string) SelfcheckItem {
+	if home == "" {
+		return SelfcheckItem{OK: false, Detail: "DSH 安装目录未知"}
+	}
+	asar := filepath.Join(home, "resources", "app.asar")
+	b, err := os.ReadFile(asar)
+	if err != nil {
+		return SelfcheckItem{OK: false, Detail: "读取 app.asar 失败: " + err.Error()}
+	}
+	if len(b) < 16 {
+		return SelfcheckItem{OK: false, Detail: "app.asar 过小"}
+	}
+	headerPickle := int(b[4]) | int(b[5])<<8 | int(b[6])<<16 | int(b[7])<<24
+	jsonLen := int(b[12]) | int(b[13])<<8 | int(b[14])<<16 | int(b[15])<<24
+	if len(b) < 16+jsonLen {
+		return SelfcheckItem{OK: false, Detail: "app.asar 头部损坏"}
+	}
+	var header struct {
+		Files map[string]json.RawMessage `json:"files"`
+	}
+	if err := json.Unmarshal(b[16:16+jsonLen], &header); err != nil {
+		return SelfcheckItem{OK: false, Detail: "解析 app.asar 头部失败: " + err.Error()}
+	}
+	base := 8 + headerPickle
+	checks := map[string]string{
+		"lib/main.js":                                                                "PDS_WS_ORIGIN_V1",
+		"dsh/node_modules/@deepseek-ai/dsh-host-authentication-desktop/lib/index.js": "PDSTZ_NOAUTH_V1",
+		"dsh/node_modules/@deepseek-ai/dsh-subprocess-local/lib/index.js":           "PDS_RUNNER_STDERR_V1",
+	}
+	var missing []string
+	for rel, marker := range checks {
+		txt := readAsarText(b, header.Files, base, rel)
+		if txt == "" || !strings.Contains(txt, marker) {
+			missing = append(missing, rel+"("+marker+")")
+		}
+	}
+	if len(missing) > 0 {
+		return SelfcheckItem{OK: false, Detail: "asar 缺少补丁标记: " + strings.Join(missing, "; ")}
+	}
+	return SelfcheckItem{OK: true, Detail: "asar 补丁标记齐全"}
+}
+
+// readAsarText 从已读入内存的 asar 中读取一个文件文本（找不到返回空串）。
+func readAsarText(b []byte, files map[string]json.RawMessage, base int, rel string) string {
+	var cur any = files
+	for _, seg := range strings.Split(rel, "/") {
+		m, ok := cur.(map[string]json.RawMessage)
+		if !ok {
+			return ""
+		}
+		raw, ok := m[seg]
+		if !ok {
+			return ""
+		}
+		var node map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &node); err != nil {
+			return ""
+		}
+		if nf, ok := node["files"]; ok {
+			var mm map[string]json.RawMessage
+			if err := json.Unmarshal(nf, &mm); err != nil {
+				return ""
+			}
+			cur = mm
+			continue
+		}
+		var leaf struct {
+			Offset *string `json:"offset"`
+			Size   *int    `json:"size"`
+		}
+		if err := json.Unmarshal(raw, &leaf); err != nil || leaf.Offset == nil || leaf.Size == nil {
+			return ""
+		}
+		var off int
+		if _, err := fmt.Sscanf(*leaf.Offset, "%d", &off); err != nil {
+			return ""
+		}
+		if base+off+*leaf.Size > len(b) {
+			return ""
+		}
+		return string(b[base+off : base+off+*leaf.Size])
+	}
+	return ""
+}
+
+// staticCheckDsbot030 检查 ds-bot 插件是否已打 0.3.0 ctx.tools 适配补丁。
+func staticCheckDsbot030(home string) SelfcheckItem {
+	if home == "" {
+		return SelfcheckItem{OK: false, Detail: "DSH 安装目录未知"}
+	}
+	p := filepath.Join(home, "dsh-home", "profiles", "desktop", "node_modules", "ds-bot", "src", "host", "tools.js")
+	b, err := os.ReadFile(p)
+	if err != nil {
+		// ds-bot 可能不在（精简发行包），不判失败
+		return SelfcheckItem{OK: true, Detail: "ds-bot 插件不在（跳过）"}
+	}
+	if !strings.Contains(string(b), "DSBOT_DSH030_TOOLS_FIX") {
+		return SelfcheckItem{OK: false, Detail: "ds-bot tools.js 未适配 DSH 0.3.0（缺 DSBOT_DSH030_TOOLS_FIX 补丁）"}
+	}
+	return SelfcheckItem{OK: true, Detail: "ds-bot 已适配 DSH 0.3.0 ctx.tools"}
+}
+
+// getSelfcheck GET /api/dsh/selfcheck —— 返回最近一次启动自检结果。
+// 注意：不阻塞等待后台自检完成（避免请求方长时间挂起）；未完成时返回 pending。
+func (s *Server) getSelfcheck(w http.ResponseWriter, r *http.Request) {
+	if s.selfcheck == nil {
+		writeJSON(w, 200, map[string]any{"overall": "pending", "detail": "自检未启动"})
+		return
+	}
+	if res := s.selfcheck.get(); res != nil {
+		writeJSON(w, 200, res)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"overall": "pending", "detail": "自检仍在进行"})
+}

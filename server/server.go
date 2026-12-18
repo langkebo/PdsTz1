@@ -56,6 +56,7 @@ type Server struct {
 	jwtKey    []byte     // HS256 signing key loaded from / generated into dataDir/jwt.key
 	dsh       *dshBridge // DSH 内核桥（「ARTEX 后端 + DSH」整合；可为 nil 表示未启用）
 	deshell   *deshellBridge
+	selfcheck *selfcheckState // 启动自检状态（P0）
 	basicAuth basicAuthGate
 
 	// mcpStoreOverride replaces the PostgreSQL-backed MCP server store in tests.
@@ -344,6 +345,10 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 			}
 		}()
 	}
+	// 启动自检（P0）：DSH 就绪后验证「子进程通道 / asar 补丁 / ds-bot 适配」，
+	// 结果经 /api/dsh/selfcheck 暴露并落盘 dataDir/selfcheck.json。
+	s.selfcheck = newSelfcheckState()
+	s.runSelfcheckAsync()
 	s.ensureProxySupervisor()
 	s.proxyPoolWG.Add(1)
 	go func() { defer s.proxyPoolWG.Done(); s.runProxyPoolSupervisor(s.ctx) }()
@@ -868,6 +873,7 @@ func (s *Server) Handler() http.Handler {
 
 	// DSH 内核桥（「ARTEX 后端 + DSH」整合的结合点 1：界面互嵌 + 状态桥）
 	mux.HandleFunc("GET /api/dsh/status", s.getDSHStatus)
+	mux.HandleFunc("GET /api/dsh/selfcheck", s.getSelfcheck)
 	mux.HandleFunc("POST /api/dsh/start", s.postDSHStart)
 	mux.HandleFunc("POST /api/dsh/stop", s.postDSHStop)
 	mux.HandleFunc("GET /api/dsh/port", s.getDSHPort)

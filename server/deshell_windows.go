@@ -8,3 +8,7 @@ import "syscall"
 func hiddenWindowAttr() *syscall.SysProcAttr {
 	return &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000} // CREATE_NO_WINDOW
 }
+
+// childProcAttr 用于 C2 / DSH 内核等子进程（当前与 hiddenWindowAttr 相同；
+// 环境变量剥离在 launchEnv 里做，保持跨平台）。
+func childProcAttr() *syscall.SysProcAttr { return hiddenWindowAttr() }

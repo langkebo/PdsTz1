@@ -281,14 +281,7 @@ func (b *dshBridge) start() DSHStatus {
 	if attr := hiddenWindowAttr(); attr != nil {
 		cmd.SysProcAttr = attr
 	}
-	env := os.Environ()
-	filtered := make([]string, 0, len(env))
-	for _, kv := range env {
-		if strings.HasPrefix(strings.ToUpper(kv), "ELECTRON_RUN_AS_NODE=") {
-			continue
-		}
-		filtered = append(filtered, kv)
-	}
+	filtered := envWithoutElectronRunAsNode()
 	filtered = append(filtered, "DSH_HOME="+filepath.Join(home, "dsh-home"))
 	// 让 DSH 侧拉起的 MCP 子进程能回连 PdsTz（pentrack 双写 / platform-vuln）。
 	// 注：DSH 主进程内部会把 DSH_DRT_URL 显式写成 8080；PdsTz 的兼容监听（:8080）

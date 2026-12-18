@@ -203,8 +203,8 @@ func (b *deshellBridge) start() DesShellStatus {
 	args := []string{"-a", host, "-p", strconv.Itoa(port), "-ap", "8084", "-t", token}
 	cmd := exec.Command(exe, args...)
 	cmd.Dir = home
-	cmd.Env = os.Environ()
-	if attr := hiddenWindowAttr(); attr != nil {
+	cmd.Env = envWithoutElectronRunAsNode()
+	if attr := childProcAttr(); attr != nil {
 		cmd.SysProcAttr = attr
 	}
 	// 把子进程输出落到运行目录的 winsvc-server.log（bin 自己也会写同名日志；
@@ -307,4 +307,20 @@ func (s *Server) postDeshellStart(w http.ResponseWriter, r *http.Request) {
 // postDeshellStop POST /api/deshell/stop
 func (s *Server) postDeshellStop(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, s.deshell.stop())
+}
+
+// envWithoutElectronRunAsNode 返回去掉 ELECTRON_RUN_AS_NODE 的环境变量副本。
+// 本后端若从 Electron 系工具链（或带该变量的 cmd）里启动，子进程（PdsTzTeam.exe /
+// server_winsvc.exe）会继承 ELECTRON_RUN_AS_NODE=1/空值，导致 Electron 按 Node 行为
+// 运行（无 GUI / 二次实例锁冲突）。C2 与 DSH 内核启动前统一剥离。
+func envWithoutElectronRunAsNode() []string {
+	env := os.Environ()
+	out := make([]string, 0, len(env))
+	for _, kv := range env {
+		if strings.HasPrefix(strings.ToUpper(kv), "ELECTRON_RUN_AS_NODE=") {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return out
 }
