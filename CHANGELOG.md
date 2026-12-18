@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### 打包：build-pdstz-exe.mjs 适配 PdsTz stage，产出便携 SFX EXE
+
+- **重写 `scripts/build-pdstz-exe.mjs`**：入口断言从旧 DRT 形态（`DesRedTeam.exe` / `resources/app.asar` / `start-pdstz.bat`）改为 PdsTz 形态（`pdstz.exe` + `start.bat` + `config.json` + `pg/bin/pg_ctl.exe`）；默认 stage 为 `output/pdstz-stage`，输出 `output/PdsTz-Portable.exe`（避开旧 DRT 时代同名产物 `output/pdstz.exe`）。
+- 归档顶层目录由 `pdstz-stage` 重命名为 `pdstz`（`7z rn`），SFX 配置 `RunProgram="pdstz\\start.bat"`，双击自解压到 EXE 同目录的 `pdstz\` 并自动运行 `start.bat`（经 `run-hidden.vbs` 无黑窗，再拉起便携 PG + `pdstz.exe`）。
+- 脚本自动识别自身位于 `PdsTz/PdsTz/scripts` 还是 `scripts`（按是否存在 `output/` 定位 pdstz 根），两处副本行为一致。
+- 实测：`node scripts/build-pdstz-exe.mjs` → 225 MiB stage 压成 74 MiB，`PdsTz-Portable.exe` 73.8 MB（sha256 `e87eb29e…5145`）；`7z l PdsTz-Portable.exe` 确认 `pdstz\` 布局；静默解压 + 自动 `RunProgram` 启动 `start.bat`，便携 PG 首次自动 initdb 并在 :55432 起、`pdstz.exe` 在 :8787 提供服务（`/api/health` 200）。
+
 ### 打包：PdsTz 便携 stage 生成脚本
 
 - **新增 `scripts/setup-stage.ps1`**（+ `scripts/run-hidden.vbs`）：生成全新的 PdsTz 便携运行目录 `output/pdstz-stage`（约 225 MB / 2272 文件）——`pdstz.exe` + `skills/`（90 个）+ `configs/` + `mcp-servers/`（排除 `__pycache__`/`*.pyc`/运行期 `.drt_config.json`/`pentrack.db`）+ `c2/`（DesShell）+ 裁剪后的便携 PostgreSQL 17（`pg/bin` 仅 postgres/pg_ctl/initdb + 必要 DLL，`pg/share` 去 locale）+ 便携 `config.json`（PG 55432、skill_dir 相对、`dsh.dsh_home` 指向外部 DSH 目录）+ `start.bat`（经 `run-hidden.vbs` 隐藏黑窗；首次自动 initdb，未监听则 `pg_ctl start`，再守护启动 `pdstz.exe`）+ `README-portable.txt`。
