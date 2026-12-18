@@ -14,6 +14,12 @@
 - **日志审计 + 导出**：新增 `audit_events` 表 + `db/audit_events.go`；`GET /api/audit-events`、`/stats`、`/export`（CSV，UTF-8 BOM）；登录成功/失败、初始化密码、修改密码、审批允许/拒绝写入审计流水；`/system/logs` 页新增「审计流水」区块（`audit-trail.tsx`：统计条 + 快捷时间 + 类别/操作/结果/起止时间/关键词筛选 + 分页 + 导出 CSV）。
 - **侧边栏分组**：`sidebar-items.ts` 将「功能」拆为「工作台 / 渗透分析 / 运行与流量」+「系统」四个分组（`labelKey` 走 i18n）。
 
+### MCP：chrome / ida 种子化
+
+- **chrome MCP**：`db/dsh_seed.go` 新增 `externalMcpSeeds`，种子 `chrome` = `npx -y chrome-devtools-mcp@1.17.0 --headless --isolated --no-usage-statistics --no-performance-crux`（CDP 取证，实测 refresh 发现 38 工具）。
+- **ida MCP**：种子 `ida` = `python -m ida_pro_mcp.idalib_supervisor --stdio --max-workers 2`（idalib 无头模式，需 `pip install ida-pro-mcp` + `idapro` 并 `py-activate-idalib.py` 激活；实测 refresh 发现 66 工具，反编译/函数/字符串/交叉引用等）。
+- 两个种子仅在外部运行时可用时（有 npx / python 能 import ida_pro_mcp+idapro）才写入 `mcp_servers`，缺失自动跳过；默认 `enabled=false`，MCP 页「DSH 预置 MCP」一键启用名单加入 `chrome`、`ida`。
+
 ### 资产拦截
 
 - **内置默认规则改为 `configs/assets.json`（含生产服务器 IP 红线）**：新增 `configs/assets.json` 与 `configs/assets.go`（`go:embed` 解析，原项目 `kind=ip` 正则抽为 `exact_ip`）；`db.seedDefaultAssetInterceptRules` v2 首次启动导入并同步写入数据库。

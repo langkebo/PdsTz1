@@ -39,6 +39,53 @@ var dshMcpSeeds = []dshMcpSeed{
 	{Name: "vshell_mcp", Dir: "mcp-servers/vshell_mcp", Script: "server.py"},
 }
 
+// externalMcpSeed 描述「不在仓库内、由外部包提供」的 stdio MCP server（原项目
+// 的 chrome / ida）：命令不是仓库里的 .py 脚本，而是 npx 包（chrome-devtools-mcp）
+// 或 pip 包（ida-pro-mcp 的 idalib-mcp 无头入口）。本机未就绪（没装 npx / 没装
+// idapro）时 Resolve 返回 ok=false，种子直接跳过，不产生永远起不来的死条目。
+type externalMcpSeed struct {
+	Name    string
+	Resolve func(py string) (cmd string, args []string, env map[string]string, ok bool)
+}
+
+// externalMcpSeeds 是原项目 6 个 MCP 里 PdsTz 仓库内没有源码的两个：
+//   - chrome：chrome-devtools-mcp（npm 包，需 Node/npx + 本机 Chrome，CDP 取证 ~38 工具）
+//   - ida：ida-pro-mcp 2.x 的 idalib-mcp 无头入口（pip 包，需 IDA Pro 9+ 的 idalib 已激活，
+//     反编译/函数列表/字符串/交叉引用等 ~66 工具；与 GUI 插件的 :13337 不同，无头模式不需开 IDA）
+var externalMcpSeeds = []externalMcpSeed{
+	{
+		Name: "chrome",
+		Resolve: func(string) (string, []string, map[string]string, bool) {
+			if _, err := exec.LookPath("npx"); err != nil {
+				return "", nil, nil, false
+			}
+			return "npx", []string{
+				"-y", "chrome-devtools-mcp@1.17.0",
+				"--headless", "--isolated",
+				"--no-usage-statistics", "--no-performance-crux",
+			}, nil, true
+		},
+	},
+	{
+		Name: "ida",
+		Resolve: func(py string) (string, []string, map[string]string, bool) {
+			if py == "" || !pythonHasIdaProMCP(py) {
+				return "", nil, nil, false
+			}
+			return py, []string{"-m", "ida_pro_mcp.idalib_supervisor", "--stdio", "--max-workers", "2"}, nil, true
+		},
+	},
+}
+
+// pythonHasIdaProMCP 判断解释器是否装了 ida-pro-mcp 与 idapro（idalib 的 Python 绑定）。
+// 两个都要：ida_pro_mcp 是 MCP 服务本体，idapro 是其 worker 加载 IDA 库的入口。
+func pythonHasIdaProMCP(py string) bool {
+	cmd := exec.Command(py, "-c", "import ida_pro_mcp.idalib_supervisor, idapro")
+	return cmd.Run() == nil
+}
+
+// hasPythonMCP 判断解释器是否能 import mcp（与 pythonHasMCP 同义，供外部种子复用）。
+
 // dshSeedEnv 返回某个 seed 的默认 env（在 seed 时注入）。
 // pentrack 的双写钩子（core/desredteam_sync.py）默认写死 DRT :8080；PdsTz 的端口
 // 通常不同，这里按当前运行配置注入双写目标，让「装好即能双写」。
@@ -188,6 +235,24 @@ UPDATE mcp_servers SET env = $2::jsonb || COALESCE(env, '{}'::jsonb)
 WHERE name=$1`, s.Name, string(env)); err != nil {
 				return fmt.Errorf("fill dsh mcp %s env: %w", s.Name, err)
 			}
+		}
+	}
+	// 外部包 MCP（chrome / ida）：本机已具备运行条件才种，缺失则跳过。
+	for _, s := range externalMcpSeeds {
+		cmd, args, seedEnv, ok := s.Resolve(py)
+		if !ok || cmd == "" {
+			continue
+		}
+		if seedEnv == nil {
+			seedEnv = map[string]string{}
+		}
+		argsJSON, _ := json.Marshal(args)
+		envJSON, _ := json.Marshal(seedEnv)
+		if _, err := d.Exec(`
+INSERT INTO mcp_servers(name, transport, command, args, env, enabled)
+VALUES ($1, 'stdio', $2, $3, $4, false)
+ON CONFLICT (name) DO NOTHING`, s.Name, cmd, string(argsJSON), string(envJSON)); err != nil {
+			return fmt.Errorf("seed external mcp %s: %w", s.Name, err)
 		}
 	}
 	return nil
