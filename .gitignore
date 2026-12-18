@@ -111,3 +111,6 @@ Thumbs.db
 # 大体积开发资产（可选入库；不入库也不影响运行，仅影响重打包/复刻）
 /assets-vendor/
 /components/
+
+# 本地冗余清理备份（临时，可整体删除）
+/.cleanup-backup/
