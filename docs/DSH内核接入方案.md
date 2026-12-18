@@ -40,14 +40,14 @@
 | `workflow-pipeline` | 25 | `workflow_scan_a / workflow_launch_b / workflow_check / workflow_attack / workflow_test ...`（A 线 fscan/spray/ehole 编排） |
 | `pentrack` | 25 | `project_create / fact_add / asset_batch_add / vuln_add / chain_node / report_generate ...`（项目图谱 + 双写钩子） |
 
-- 脚本：`mcp-servers/workflow-pipeline/mcp_server.py`、`mcp-servers/pentrack/mcp_server.py`
+- 脚本：`resources/workflow/A线-workflow-pipeline/mcp_server.py`（DSH `cordis.patch.yml` 里由 `DSH_PENTRACK_DIR` 上级 + `/workflow/A线-workflow-pipeline/` 拼出，运行时用这份）、`mcp-servers/pentrack/mcp_server.py`；仓库内 `mcp-servers/workflow-pipeline/` 系同源副本，已 `.gitignore`
 - Python 解析：`PdsTz_PYTHON` > 能 `import mcp` 的 python > 任意 python（Windows 用 `where` 收集全部候选）
 - 已存在行的 command 若指向没有 mcp 库的 python，seed 会自动纠正（不动 args/env/enabled）
 
 ### 2.4 stdio 命令解析增强（`server/mcpdiscover.go`）
 
 - `python` / `python3` → 解析为实际解释器（`lookPath`）
-- args 里的仓库相对路径（如 `mcp-servers/workflow-pipeline/mcp_server.py`）→ 解析为绝对路径（相对 `config.BaseDir()`）
+- args 里的仓库相对路径（如 `mcp-servers/pentrack/mcp_server.py`）→ 解析为绝对路径（相对 `config.BaseDir()`）
 
 ### 2.5 技能 `mcps:` 绑定（skill-gated MCP）
 
@@ -70,7 +70,7 @@
 
 | 组件 | 结论 | 理由 |
 |---|---|---|
-| **workflow-pipeline** | ✅ **已进**（`mcp-servers/workflow-pipeline`，40MB 含 3 个扫描器 exe） | 是 MCP server，ARTEX 直接能接；已验证 25 工具发现成功 |
+| **workflow-pipeline** | ✅ **已进**（运行时在 `resources/workflow/A线-workflow-pipeline`，40MB 含 3 个扫描器 exe；仓库内 `mcp-servers/workflow-pipeline` 为同源副本、已 `.gitignore` 不入库） | 是 MCP server，ARTEX 直接能接；已验证 25 工具发现成功 |
 | **pentrack** | ✅ **已进**（`mcp-servers/pentrack`，1.2MB） | 是 MCP server（项目图谱+双写），已验证 25 工具发现成功 |
 | **DSH 内核源码** | ⚠️ **不进仓库**（34MB tar 留在 `PdsTz/backend/dsh-kernel-source`） | 它是 Node/Electron 应用（运行时 246MB `DesRedTeam.exe`），仓库里放不下也不该放；接入方式 = 用 `PdsTz_DSH_HOME` 指向已安装的 DSH 运行目录 |
 | **DesShell** | ⚠️ **不进仓库**（53MB：server_winsvc.exe + www） | C2 面板是独立进程（:8095），ARTEX 没有对应界面；且是编译产物无源码。要用时以外部进程方式接入（如 `PdsTz_DSH_HOME` 旁路或单独启动） |
