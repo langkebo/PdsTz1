@@ -55,7 +55,7 @@ type Server struct {
 	skillDir  string     // root directory for skill subdirectories
 	jwtKey    []byte     // HS256 signing key loaded from / generated into dataDir/jwt.key
 	dsh       *dshBridge // DSH 内核桥（「ARTEX 后端 + DSH」整合；可为 nil 表示未启用）
-	deshell   *deshellBridge
+	deshell   c2Backend
 	selfcheck *selfcheckState // 启动自检状态（P0）
 	basicAuth basicAuthGate
 
@@ -194,7 +194,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 	// DSH 内核桥（可选增强：配置了 PdsTz_DSH_HOME / dsh.dsh_home 才有意义）。
 	s.dsh = newDSHBridge(dataDir)
 	// DesShell C2 控制台桥（/function/deshell 页用：探测/拉起 server_winsvc.exe）
-	s.deshell = newDeshellBridge()
+	s.deshell = c2BackendFor()
 	m.SetTaskControlMutex(&s.concMu)
 	s.initSideQuestions()
 	if m.pg != nil {
@@ -335,13 +335,14 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 			}
 		}()
 	}
-	// DesShell C2 自动拉起（与 DSH 同策略：显式开启才自动，失败只记日志）。
-	if config.DesShellAutoStart() && deshellHome() != "" {
+	// C2 自动拉起（与 DSH 同策略：显式开启才自动，失败只记日志）。
+	// 是否「有 C2 可拉」由选定的 backend 判断（Linux 无 server_winsvc.exe → 走 vshell）。
+	if config.DesShellAutoStart() && s.deshell.Status().Configured {
 		go func() {
-			if st := s.deshell.start(); st.Error != "" {
-				log.Printf("[deshell] 自动拉起失败: %s", st.Error)
+			if st := s.deshell.Start(); st.Error != "" {
+				log.Printf("[c2/%s] 自动拉起失败: %s", s.deshell.Name(), st.Error)
 			} else if st.Running {
-				log.Printf("[deshell] 已自动拉起 C2 面板（port=%d）", st.Port)
+				log.Printf("[c2/%s] 已自动拉起 C2 面板（port=%d）", s.deshell.Name(), st.Port)
 			}
 		}()
 	}

@@ -49,15 +49,18 @@ type DesShellStatus struct {
 	Error      string `json:"error,omitempty"`
 }
 
-// deshellBridge 管理 DesShell 面板进程探测与可选拉起。
-type deshellBridge struct {
+// deshellBackend 管理 DesShell 面板进程探测与可选拉起（实现 c2Backend）。
+type deshellBackend struct {
 	mu      sync.Mutex
 	cmd     *exec.Cmd
 	pid     int
 	lastErr string
 }
 
-func newDeshellBridge() *deshellBridge { return &deshellBridge{} }
+func newDeshellBridge() *deshellBackend { return &deshellBackend{} }
+
+// Name 返回 provider 名（c2Backend）。
+func (b *deshellBackend) Name() string { return "deshell" }
 
 // deshellURL 返回面板根地址（去掉尾部斜杠）：
 // env PdsTz_DESHELL_URL > http://127.0.0.1:<port>
@@ -136,13 +139,13 @@ func deshellSSOURL(base, token string) string {
 }
 
 // status 探测当前状态（不主动拉起）。
-func (b *deshellBridge) status() DesShellStatus {
+func (b *deshellBackend) Status() DesShellStatus {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.statusLocked()
 }
 
-func (b *deshellBridge) statusLocked() DesShellStatus {
+func (b *deshellBackend) statusLocked() DesShellStatus {
 	base := deshellBaseURL()
 	token := deshellToken()
 	port := deshellPort()
@@ -171,7 +174,7 @@ func (b *deshellBridge) statusLocked() DesShellStatus {
 }
 
 // start 拉起 DesShell 面板（若已在跑直接返回状态）。
-func (b *deshellBridge) start() DesShellStatus {
+func (b *deshellBackend) Start() DesShellStatus {
 	b.mu.Lock()
 	base := deshellBaseURL()
 	token := deshellToken()
@@ -264,11 +267,11 @@ func (b *deshellBridge) start() DesShellStatus {
 			}
 		}
 	}()
-	return b.status()
+	return b.Status()
 }
 
 // stop 结束由本进程拉起的 DesShell 面板（不影响外部启动的实例）。
-func (b *deshellBridge) stop() DesShellStatus {
+func (b *deshellBackend) Stop() DesShellStatus {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.cmd != nil && b.cmd.Process != nil && b.pid > 0 {
@@ -284,12 +287,12 @@ func (b *deshellBridge) stop() DesShellStatus {
 
 // getDeshellStatus GET /api/deshell/status
 func (s *Server) getDeshellStatus(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, s.deshell.status())
+	writeJSON(w, 200, s.deshell.Status())
 }
 
 // getDeshellPort GET /api/deshell/port —— 返回面板地址 + 带 token 的 SSO 地址（前端 iframe 用）。
 func (s *Server) getDeshellPort(w http.ResponseWriter, r *http.Request) {
-	st := s.deshell.status()
+	st := s.deshell.Status()
 	writeJSON(w, 200, map[string]any{
 		"url":     st.URL,
 		"sso_url": st.SSOURL,
@@ -301,12 +304,12 @@ func (s *Server) getDeshellPort(w http.ResponseWriter, r *http.Request) {
 
 // postDeshellStart POST /api/deshell/start
 func (s *Server) postDeshellStart(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, s.deshell.start())
+	writeJSON(w, 200, s.deshell.Start())
 }
 
 // postDeshellStop POST /api/deshell/stop
 func (s *Server) postDeshellStop(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, s.deshell.stop())
+	writeJSON(w, 200, s.deshell.Stop())
 }
 
 // envWithoutElectronRunAsNode 返回去掉 ELECTRON_RUN_AS_NODE 的环境变量副本。

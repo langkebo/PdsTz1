@@ -1,0 +1,261 @@
+package server
+
+import (
+	"log"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+)
+
+// ============================================================================
+// C2 后端抽象层（跨平台：Windows→DesShell，Linux→vshell）
+//
+// 背景（docs/跨平台兼容与C2替换方案-2026-12-19.md Phase 1）：
+//   - Windows：c2/server_winsvc.exe（DesShell，PE）提供 C2 面板（默认 :8095）。
+//   - Kali/Linux：server_winsvc.exe 是 PE 起不来（exec format error），改用
+//     vshell 替代（DesShell 本质上是 vshell 重新编译打包）。
+//   - 两者对外的 /api/deshell/* 返回契约不变（DesShellStatus），
+//     前端 /function/deshell 页零改动复用。
+//
+// provider 选择（见 c2BackendFor）：
+//   1) env PdsTz_C2_BACKEND = deshell|vshell（显式优先）
+//   2) 自动：找得到 server_winsvc.exe → deshell；否则看 vshell 在不在 → vshell
+//   3) 都没有 → configured=false（前端给引导）
+// ============================================================================
+
+// c2Backend 是 C2 提供方的抽象：DesShell 与 vshell 各实现一份。
+type c2Backend interface {
+	// Name 返回 provider 名（"deshell" | "vshell"）。
+	Name() string
+	// Status 返回当前状态（不主动拉起）。
+	Status() DesShellStatus
+	// Start 拉起（若已在跑则直接返回状态）。
+	Start() DesShellStatus
+	// Stop 结束由本进程拉起的实例（不影响外部启动的实例）。
+	Stop() DesShellStatus
+}
+
+// c2BackendFor 按「环境变量 → 自动探测」选定 C2 后端。
+func c2BackendFor() c2Backend {
+	if v := strings.ToLower(strings.TrimSpace(os.Getenv("PdsTz_C2_BACKEND"))); v != "" {
+		switch v {
+		case "vshell":
+			return &vshellBackend{}
+		case "deshell":
+			return &deshellBackend{}
+		}
+		log.Printf("[c2] 未知 PdsTz_C2_BACKEND=%q，忽略，走自动探测", v)
+	}
+	if deshellHome() != "" && deshellExecutable() {
+		return &deshellBackend{}
+	}
+	if vshellConfigured() {
+		return &vshellBackend{}
+	}
+	if deshellHome() != "" {
+		// 有 server_winsvc.exe 但本机起不来（典型：Linux 上的 PE）→ 仍返回 deshell，
+		// 其 Status 会说 configured=true 但 Start 会报 exec format error；由 vshell 接管更好。
+		return &vshellBackend{}
+	}
+	return &deshellBackend{}
+}
+
+// deshellExecutable 报告本机能否执行 server_winsvc.exe：
+// Windows 为 true；非 Windows 上 PE 文件不可执行（run 会 exec format error），返回 false。
+func deshellExecutable() bool {
+	if runtime.GOOS == "windows" {
+		return true
+	}
+	return false
+}
+
+// vshellConfigured 判断 vshell 是否可用：配置了地址/可执行，或端口已在听。
+func vshellConfigured() bool {
+	if v := strings.TrimSpace(os.Getenv("PdsTz_VSHELL_URL")); v != "" {
+		return true
+	}
+	if exe := vshellExe(); exe != "" {
+		return true
+	}
+	host, port := vshellAddr()
+	return tcpPortOpen(host, port)
+}
+
+// vshellAddr 返回 vshell 面板地址（host, port）：
+//
+//	env PdsTz_VSHELL_URL（可含端口）> env PdsTz_VSHELL_PORT > 默认 127.0.0.1:8095
+//
+// 默认端口与 DesShell 对齐（:8095）——同机只起一个 C2，二者互斥。
+func vshellAddr() (string, int) {
+	raw := strings.TrimSpace(os.Getenv("PdsTz_VSHELL_URL"))
+	if raw != "" {
+		if u, err := url.Parse(raw); err == nil {
+			h := u.Hostname()
+			if h == "" {
+				h = "127.0.0.1"
+			}
+			if p := u.Port(); p != "" {
+				if n, err := strconv.Atoi(p); err == nil && n > 0 && n < 65536 {
+					return h, n
+				}
+			}
+			return h, defaultDeshellPort
+		}
+	}
+	if v := strings.TrimSpace(os.Getenv("PdsTz_VSHELL_PORT")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 && n < 65536 {
+			return "127.0.0.1", n
+		}
+	}
+	return "127.0.0.1", defaultDeshellPort
+}
+
+// vshellBaseURL 返回 vshell 面板根地址（去掉尾部斜杠）。
+func vshellBaseURL() string {
+	if raw := strings.TrimRight(strings.TrimSpace(os.Getenv("PdsTz_VSHELL_URL")), "/"); raw != "" {
+		return raw
+	}
+	host, port := vshellAddr()
+	return "http://" + host + ":" + strconv.Itoa(port)
+}
+
+// vshellExe 找 vshell 可执行文件（可选拉起用）：
+//
+//	env PdsTz_VSHELL_BIN > <BaseDir>/c2-vshell/vshell(.exe) >
+//	<BaseDir>/vshell/vshell(.exe) > PATH 里的 vshell
+func vshellExe() string {
+	if v := strings.TrimSpace(os.Getenv("PdsTz_VSHELL_BIN")); v != "" {
+		if fileExists(v) {
+			return v
+		}
+	}
+	var cands []string
+	if exe, err := os.Executable(); err == nil {
+		base := filepath.Dir(exe)
+		cands = append(cands,
+			filepath.Join(base, "c2-vshell", "vshell"),
+			filepath.Join(base, "c2-vshell", "vshell.exe"),
+			filepath.Join(base, "vshell", "vshell"),
+			filepath.Join(base, "vshell", "vshell.exe"),
+		)
+	}
+	for _, c := range cands {
+		if fileExists(c) {
+			return c
+		}
+	}
+	if p, err := exec.LookPath("vshell"); err == nil {
+		return p
+	}
+	return ""
+}
+
+// vshellBackend 是 vshell 的 C2 后端实现（与 deshellBackend 并列，不互相嵌入）。
+type vshellBackend struct {
+	mu      sync.Mutex
+	cmd     *exec.Cmd
+	pid     int
+	lastErr string
+}
+
+func (b *vshellBackend) Name() string { return "vshell" }
+
+// statusLocked 组装 vshell 的状态（调用方持锁）。
+func (b *vshellBackend) statusLocked() DesShellStatus {
+	base := vshellBaseURL()
+	token := deshellToken()
+	host, port := vshellAddr()
+	exe := vshellExe()
+	st := DesShellStatus{
+		// 配置了 vshell 地址（PdsTz_VSHELL_URL）也算「已配置」——服务可能稍后启动。
+		Configured: exe != "" || tcpPortOpen(host, port) || strings.TrimSpace(os.Getenv("PdsTz_VSHELL_URL")) != "",
+		URL:        base,
+		Token:      token,
+		Port:       port,
+		PID:        b.pid,
+		Error:      b.lastErr,
+		Exe:        exe,
+	}
+	st.Running = tcpPortOpen(host, port)
+	if st.Running {
+		st.SSOURL = deshellSSOURL(base, token)
+	}
+	return st
+}
+
+// Status 见 c2Backend。
+func (b *vshellBackend) Status() DesShellStatus {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.statusLocked()
+}
+
+// Start 拉起 vshell（若已在跑则直接返回状态）。
+func (b *vshellBackend) Start() DesShellStatus {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	host, port := vshellAddr()
+	if tcpPortOpen(host, port) {
+		b.lastErr = ""
+		return b.statusLocked()
+	}
+	exe := vshellExe()
+	if exe == "" {
+		b.lastErr = "未找到 vshell 可执行文件（可用 PdsTz_VSHELL_BIN 指定）"
+		return b.statusLocked()
+	}
+	args := vshellLaunchArgs(host, port)
+	cmd := exec.Command(exe, args...)
+	cmd.Dir = filepath.Dir(exe)
+	cmd.Env = envWithoutElectronRunAsNode()
+	if attr := childProcAttr(); attr != nil {
+		cmd.SysProcAttr = attr
+	}
+	if err := cmd.Start(); err != nil {
+		b.lastErr = "启动 vshell 失败: " + err.Error()
+		return b.statusLocked()
+	}
+	b.cmd = cmd
+	b.pid = cmd.Process.Pid
+	b.lastErr = ""
+	log.Printf("[c2] 已拉起 vshell pid=%d exe=%s port=%d", b.pid, exe, port)
+	go func() {
+		_ = cmd.Wait()
+		b.mu.Lock()
+		b.pid = 0
+		b.cmd = nil
+		b.mu.Unlock()
+	}()
+	return b.statusLocked()
+}
+
+// Stop 结束由本进程拉起的 vshell（不影响外部启动的实例）。
+func (b *vshellBackend) Stop() DesShellStatus {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.cmd != nil && b.cmd.Process != nil && b.pid > 0 {
+		_ = b.cmd.Process.Kill()
+		log.Printf("[c2] 已停止 vshell pid=%d", b.pid)
+	}
+	b.cmd = nil
+	b.pid = 0
+	return b.statusLocked()
+}
+
+// vshellLaunchArgs 返回拉起 vshell 的参数。vshell 的参数约定不固定，
+// 可用 env PdsTz_VSHELL_ARGS 覆盖（空格分隔）；默认用 --port <port>。
+func vshellLaunchArgs(host string, port int) []string {
+	if raw := strings.TrimSpace(os.Getenv("PdsTz_VSHELL_ARGS")); raw != "" {
+		return strings.Fields(raw)
+	}
+	args := []string{"--port", strconv.Itoa(port)}
+	if host != "" && host != "127.0.0.1" {
+		args = append(args, "--host", host)
+	}
+	return args
+}
