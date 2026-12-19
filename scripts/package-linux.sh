@@ -166,9 +166,19 @@ fi
 
 # DSH（Linux 纯 Node 宿主）：dsh-linux 运行时 + dsh-home profile + 出厂种子
 if [ "$WITH_DSH" = "1" ]; then
+  if [ -f "$ROOT/scripts/dsh-linux/ensure-linux-addons.py" ]; then
+    python3 "$ROOT/scripts/dsh-linux/ensure-linux-addons.py" "$ROOT" \
+      || say "警告：DSH Linux 原生包补齐失败（交付包可能缺少 node-addon-system-linux-x64；首次启动恢复 Bot 会话会报 Cannot find module）"
+  fi
   if [ -f "$ROOT/scripts/dsh-linux/dsh-host.mjs" ] && [ -d "$ROOT/dsh-linux" ]; then
     mkdir -p "$STAGE/scripts"
     cp -a "$ROOT/scripts/dsh-linux" "$STAGE/scripts/dsh-linux"
+    if [ -d "$ROOT/scripts/src-tools" ]; then
+      mkdir -p "$STAGE/scripts/src-tools"
+      for f in reframe-sessions.mjs fix-session-cwd.mjs; do
+        [ -f "$ROOT/scripts/src-tools/$f" ] && cp -p "$ROOT/scripts/src-tools/$f" "$STAGE/scripts/src-tools/$f"
+      done
+    fi
     [ -f "$ROOT/scripts/fix-pnpm-link.mjs" ] && \
       cp -p "$ROOT/scripts/fix-pnpm-link.mjs" "$STAGE/scripts/fix-pnpm-link.mjs"
     cp -a "$ROOT/dsh-linux" "$STAGE/dsh-linux"

@@ -174,6 +174,10 @@ if [ -f "$ROOT/scripts/dsh-linux/dsh-host.mjs" ]; then
       python3 "$ROOT/scripts/dsh-linux/patch-profile-linux.py" "$ROOT" >/dev/null 2>&1 \
         || say "警告：profile 补丁脚本执行失败（请手动运行 python3 scripts/dsh-linux/patch-profile-linux.py）"
     fi
+    if [ -f "$ROOT/scripts/dsh-linux/ensure-linux-addons.py" ]; then
+      python3 "$ROOT/scripts/dsh-linux/ensure-linux-addons.py" "$ROOT" >/dev/null 2>&1 \
+        || say "警告：DSH Linux 原生包缺失且自动补齐失败（离线？请重试 python3 scripts/dsh-linux/ensure-linux-addons.py \"$ROOT\"）"
+    fi
     if [ -f "$ROOT/scripts/fix-pnpm-link.mjs" ]; then
       if node "$ROOT/scripts/fix-pnpm-link.mjs" --check >/dev/null 2>&1; then
         say "DSH 预检通过：node / profile 补丁 / pnpm 链接就绪"

@@ -26,7 +26,7 @@
 //   PdsTz_DSH_DRT_URL    回连地址（默认 http://127.0.0.1:${PdsTz_PORT:-8787}）
 //   PdsTz_DATA_DIR       数据目录（默认 <root>/data）
 
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
   appendFileSync,
@@ -156,6 +156,37 @@ if (!env.DSH_CLIENT_VERSION) {
 }
 // pnpm 的 PATH 前置用系统 node 所在目录（随包 dependencies/node 是 Windows PE）。
 env.PATH = `${dirname(process.execPath)}${delimiter}${process.env.PATH || ""}`;
+
+// Linux 启动前置（幂等，失败仅告警不阻断）：
+//   1) fix-dsh-linux：把从 Windows 迁移来的 dsh-home 本地化（workspace.json 路径、
+//      会话 header.cwd 与 projectKey 目录，否则 Bot 会话解析失败、模型/思考强度不显示）；
+//   2) reframe-sessions：旧版单帧会话日志重分帧（首帧必须仅为 header 行，否则被判 corrupt）。
+function runPrep(label, script, prepArgs) {
+  if (!existsSync(script)) {
+    log("warn", `prep ${label}: 缺少脚本 ${script}`);
+    return;
+  }
+  try {
+    const r = spawnSync(process.execPath, [script, ...prepArgs], {
+      cwd: root,
+      env,
+      encoding: "utf8",
+      timeout: 120000,
+    });
+    const text = `${r.stdout || ""}${r.stderr || ""}`.trim();
+    const tail = text ? text.split("\n").slice(-2).join(" | ") : "";
+    if (r.status === 0) log("info", `prep ${label}: ${tail || "ok"}`);
+    else log("warn", `prep ${label} 退出码 ${r.status}: ${tail}`);
+  } catch (e) {
+    log("warn", `prep ${label} 失败: ${e?.message || e}`);
+  }
+}
+runPrep("fix-dsh-linux", join(root, "scripts", "dsh-linux", "fix-dsh-linux.mjs"), [root]);
+runPrep("reframe-sessions", join(root, "scripts", "src-tools", "reframe-sessions.mjs"), [
+  dshHome,
+  "--apply",
+  "--quiet",
+]);
 
 const args = [
   "--expose-internals",

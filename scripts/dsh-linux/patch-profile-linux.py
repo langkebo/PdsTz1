@@ -10,6 +10,11 @@
     * dsh-desktop-preset-transfer（依赖已移除的 @deepseek-ai/dsh-agent-presets）
     * dsh-ppt-composer（@0.1.1-rc.2 要求 @deepseek-ai/dsh-invariants ^0.1.2-alpha.4）
     * drt-fpguard4（@0.1.0 要求 engines.dsh ^0.2.1-alpha.2）
+- 停用 preset-pentest 中的 tool-subagent-list-agents 插件行（重复执行不会重复注释）：
+    DSH 0.3.0-rc.4 已把 list_agents 并入 @deepseek-ai/dsh-tool-subagent-control
+    主入口（不再导出 ./list-agents 子路径）；保留该行会让 preset 校验失败
+    （agent-preset/invalid: tool-subagent-list-agents ... never started），
+    导致所有走默认 pentest preset 的会话无法创建（渗透 Bot 不能新建/打开会话）。
 
 用法：
   python3 scripts/dsh-linux/patch-profile-linux.py [<PdsTz 根目录>]
@@ -88,6 +93,24 @@ for plugin_id, pat in INCOMPATIBLE:
     marker = "# Linux DSH 0.3.0-rc.4 不兼容，已由 patch-profile-linux.py 停用：%s\n" % plugin_id
     s = s[: m.start()] + marker + commented + s[m.end() :]
     applied.append("disable:%s" % plugin_id)
+
+# 3) preset-pentest 中已失效的 list-agents 子路径插件行（缩进不定，按行匹配）
+LIST_AGENTS = re.compile(
+    r"(?m)^(?P<indent>[ \t]*)- id: tool-subagent-list-agents\n"
+    r"(?P=indent)  name: '@deepseek-ai/dsh-tool-subagent-control/list-agents'\n"
+)
+m = LIST_AGENTS.search(s)
+if not m:
+    print("skip (already disabled or absent): tool-subagent-list-agents")
+else:
+    lines = m.group(0).splitlines(keepends=True)
+    commented = "".join("#" + line for line in lines)
+    marker = (
+        "# Linux DSH 0.3.0-rc.4: list_agents 已并入主入口，"
+        "保留该行会导致 agent-preset/invalid、会话无法创建；已由 patch-profile-linux.py 停用\n"
+    )
+    s = s[: m.start()] + marker + commented + s[m.end() :]
+    applied.append("disable:tool-subagent-list-agents")
 
 if s != orig:
     bak = p + ".bak-linux"

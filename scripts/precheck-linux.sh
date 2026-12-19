@@ -184,6 +184,17 @@ if [ -f "$ROOT/scripts/dsh-linux/dsh-host.mjs" ]; then
   else
     warn "缺少 scripts/fix-pnpm-link.mjs：profile 内 pnpm 链接无法自动修复"
   fi
+  arch=$(uname -m | sed 's/x86_64/x64/; s/aarch64/arm64/')
+  if [ -f "$ROOT/dsh-linux/node_modules/@deepseek-ai/node-addon-system-linux-$arch/package.json" ]; then
+    ok "DSH Linux 原生包存在：node-addon-system-linux-$arch"
+  else
+    warn "缺少 node-addon-system-linux-$arch（运行 python3 scripts/dsh-linux/ensure-linux-addons.py 补齐；否则 Bot 会话恢复/模型选择会报 Cannot find module）"
+  fi
+  if [ -f "$ROOT/scripts/dsh-linux/fix-dsh-linux.mjs" ] && [ -f "$ROOT/scripts/src-tools/reframe-sessions.mjs" ]; then
+    ok "DSH Linux 会话迁移脚本存在：fix-dsh-linux.mjs / reframe-sessions.mjs"
+  else
+    warn "缺少 DSH Linux 会话迁移/重分帧脚本（scripts/dsh-linux/fix-dsh-linux.mjs 或 scripts/src-tools/reframe-sessions.mjs）"
+  fi
 else
   warn "未包含 DSH 宿主脚本（scripts/dsh-linux/dsh-host.mjs）：DSH 功能不可用（可用完整包或执行 extract_asar.py）"
 fi
