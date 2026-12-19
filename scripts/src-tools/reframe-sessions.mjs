@@ -54,11 +54,11 @@ function walk(dir, out = []) {
   return out
 }
 
-// Count lines carried by the first complete Zstandard frame.
-function firstFrameLineCount(raw) {
+// Offset just past the complete Zstandard frame starting at `start`.
+function frameEnd(raw, start = 0) {
   const MAGIC = 0xfd2fb528
-  if (raw.length < 5 || raw.readUInt32LE(0) !== MAGIC) throw new Error('bad magic')
-  let offset = 4
+  if (start + 5 > raw.length || raw.readUInt32LE(start) !== MAGIC) throw new Error('bad magic')
+  let offset = start + 4
   const descriptor = raw.readUInt8(offset)
   offset += 1
   const contentSizeFlag = descriptor >>> 6
@@ -68,17 +68,39 @@ function firstFrameLineCount(raw) {
   const dictBytes = dictFlag === 3 ? 4 : dictFlag
   const contentSizeBytes = contentSizeFlag === 0 ? (singleSegment ? 1 : 0) : 1 << contentSizeFlag
   offset += (singleSegment ? 0 : 1) + dictBytes + contentSizeBytes
-  for (;;) {
+  let last = false
+  while (!last) {
+    if (offset + 3 > raw.length) throw new Error('truncated block header')
     const bh = raw.readUIntLE(offset, 3)
     offset += 3
-    const last = (bh & 1) !== 0
+    last = (bh & 1) !== 0
     const type = (bh >>> 1) & 0x03
     const size = bh >>> 3
     offset += type === 0x01 ? 1 : size
-    if (last) break
   }
   if (checksum) offset += 4
-  const plain = zstdDecompressSync(raw.subarray(0, offset)).toString('utf8')
+  if (offset > raw.length) throw new Error('truncated frame')
+  return offset
+}
+
+// Decode every frame in the buffer. Node's zstdDecompressSync returns only the
+// first frame for concatenated input (seen on Node 22), so multi-frame logs
+// must be split explicitly or the round-trip check would compare a partial log.
+function decompressFrames(raw) {
+  const parts = []
+  let offset = 0
+  while (offset < raw.length) {
+    const end = frameEnd(raw, offset)
+    parts.push(zstdDecompressSync(raw.subarray(offset, end)))
+    offset = end
+  }
+  return Buffer.concat(parts)
+}
+
+// Count lines carried by the first complete Zstandard frame.
+function firstFrameLineCount(raw) {
+  const end = frameEnd(raw, 0)
+  const plain = zstdDecompressSync(raw.subarray(0, end)).toString('utf8')
   return plain.split('\n').length - 1
 }
 
@@ -88,7 +110,7 @@ for (const file of walk(ROOT).sort()) {
   const raw = readFileSync(file)
   let text
   try {
-    text = zstdDecompressSync(raw).toString('utf8')
+    text = decompressFrames(raw).toString('utf8')
   } catch {
     continue
   }
@@ -110,7 +132,12 @@ for (const file of walk(ROOT).sort()) {
     zstdCompressSync(Buffer.from(head, 'utf8'), CHECKSUM),
     rest.length ? zstdCompressSync(Buffer.from(rest, 'utf8'), CHECKSUM) : Buffer.alloc(0),
   ])
-  const back = zstdDecompressSync(rebuilt).toString('utf8')
+  let back
+  try {
+    back = decompressFrames(rebuilt).toString('utf8')
+  } catch {
+    back = ''
+  }
   if (back !== text || firstFrameLineCount(rebuilt) !== 1) {
     if (!QUIET) console.log('verify failed, skipped: ' + file)
     continue
