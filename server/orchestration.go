@@ -41,7 +41,8 @@ func jsonResult(v any) (actool.Result, error) {
 func (s *Server) hostTools() ([]actool.CoreTool, map[string][]string) {
 	tools := append(s.m.HostTools(), s.orchestrationTools()...)
 	tools = append(tools, s.findingRetestTools()...)
-	tools = append(tools, s.platformTools()...) // 平台操作工具(建改 skill/工具/MCP，给 Auto 用)
+	tools = append(tools, s.platformTools()...)  // 平台操作工具(建改 skill/工具/MCP，给 Auto 用)
+	tools = append(tools, s.delegateAgentTool()) // 对话层子代理分派(team_dev_* 二开团队协作)
 	custom, err := s.customTools()
 	if err != nil {
 		log.Printf("[custom-tool] 加载失败: %v", err)
@@ -694,6 +695,13 @@ func (s *Server) seedOrchestrationTools() {
 	for _, t := range s.platformTools() {
 		schema, _ := json.Marshal(t.InputSchema())
 		_ = s.m.PG().SeedTool(t.Name(), t.Description(), schema, autoAgents)
+	}
+	// 对话层子代理分派工具：默认只绑定给开发主控（team_dev_lead），由它把二开子任务
+	// 派给 team_dev_dsh / team_dev_app；首次插入生效，之后可在工具管理页调整绑定。
+	{
+		t := s.delegateAgentTool()
+		schema, _ := json.Marshal(t.InputSchema())
+		_ = s.m.PG().SeedTool(t.Name(), t.Description(), schema, json.RawMessage(`["team_dev_lead"]`))
 	}
 	s.refreshBuiltinToolSchemas()
 	s.seedAutoDefaultBindings()

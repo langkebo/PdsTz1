@@ -284,6 +284,6 @@ sudo cp /opt/dsh-plugins/bot-state/state.json /tmp/state.json
 | 洗数据四件事（§6.3） | 设计要求 | ✅ `scripts/sanitize-seed.mjs` 固化；自检 `seed_drift` 校验「无死引用 / 无漂移」通过 |
 | 运行态旧会话 cwd | — | `tools/fix-session-cwd.mjs` 启动时把旧 cwd 会话复位到 `dsh-home\bot\workspace` |
 | 7 个 Bot + 1 群（§3/§4 参考预设） | 参考预设 | ✅ 已成为出厂团队（`state.json`，`team_bots_seed.go` 落库 5 人格 + `team_rules_v1` 追加 TEAM_RULES 到 5 个团队 Bot prompt） |
-| 二开专门 Bot | 无 | ✅ 新增 3 个：`team_dev_lead` / `team_dev_dsh` / `team_dev_app`（`db/team_bots_dev_seed.go`，标记 `team_bots_dev_v1`），agents 表 15→18；前端角色徽标 + i18n（`messages.ts`） |
-| 本地最小示例（§7，3 Bot + admin 群） | 本地实验 | 仍为非交付示例，未进种子 |
+| 二开专门 Bot | 无 | ✅ 新增 3 个：`team_dev_lead` / `team_dev_dsh` / `team_dev_app`（`db/team_bots_dev_seed.go`，标记 `team_bots_dev_v1`），agents 表 15→18；前端角色徽标 + i18n（`messages.ts`）。**2026-12-19 补**：新增对话层子代理分派工具 `delegate_agent`（`server/agent_delegate.go`，默认只绑定 `team_dev_lead`），主控可把子任务派给 `team_dev_dsh`/`team_dev_app` 在独立子会话执行并回传（替代不存在的 `spawn_task`/`@Name`）；`team_dev_*` 的本地文件工具与 Shell CWD 定向到项目根 |
+| 本地最小示例（§7，3 Bot + admin 群） | 本地实验 | 仍为非交付示例，未进 DSH 种子；PdsTz 对话侧由 `team_dev_lead` + `team_dev_dsh` + `team_dev_app` + `delegate_agent` 实现等价的 Chief/成员协作闭环（非 DSH 群、不依赖 `message_bot`） |
 | 团队迁移必须洗 id（§9） | 边界 | 仍然成立：换机迁移团队必须由 `sanitize-seed.mjs` 洗 id |

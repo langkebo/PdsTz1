@@ -704,6 +704,7 @@ func (s *Server) runConversationTurn(ctx context.Context, cancel context.CancelC
 	}
 	sessionID := s.convBusyKey(c.ID) // "conv-<id>" transcript session
 	ctx = s.ensureConversationSandbox(ctx, c)
+	ctx = withDelegateParent(ctx, delegateParent{convID: c.ID, profileID: c.LLMProfileID, sessionID: sessionID})
 	emit := func(rec db.Activity) {
 		if _, err := pg.AppendConvActivity(c.ID, rec); err != nil {
 			log.Printf("[conv %d] append activity failed: %v", c.ID, err)

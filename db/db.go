@@ -183,6 +183,9 @@ func Open(dsn string) (*DB, error) {
 		if err := d.seedTeamDevBots(); err != nil {
 			return fmt.Errorf("seed team dev bots: %w", err)
 		}
+		if err := d.upgradeTeamDevDelegatePrompts(); err != nil {
+			return fmt.Errorf("upgrade team dev prompts: %w", err)
+		}
 		return nil
 	})
 	if err != nil {

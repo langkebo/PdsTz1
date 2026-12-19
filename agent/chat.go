@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/Autumn-27/norma/agentcore"
@@ -39,6 +40,10 @@ type ChatAgent struct {
 	nonStreamingFn func() bool  // resolver: use non-streaming (Complete) path? (nil = streaming)
 	noaEnabledFn   func() bool  // resolver: use experimental noa compaction? (nil = off)
 	maxTokensFn    func() int   // resolver: per-reply output cap (nil/0 = send no cap)
+	// sessionRootFn optionally widens/redirects a chat agent's working root (local
+	// mode only) for developer agents that must operate on the whole repo instead of
+	// the per-conversation sessions/<id> sandbox. nil / empty = default session dir.
+	sessionRootFn func(agentKey string) string
 }
 
 func NewChatAgent(prov llm.Provider, model, workDir string, tx *transcript.Store, window int) *ChatAgent {
@@ -59,6 +64,10 @@ func (c *ChatAgent) SetNoaEnabled(fn func() bool) { c.noaEnabledFn = fn }
 // SetMaxTokens wires a resolver for the per-reply output cap. nil/unset or 0 =
 // send no cap and let the endpoint decide. Read per run, like nonStreaming.
 func (c *ChatAgent) SetMaxTokens(fn func() int) { c.maxTokensFn = fn }
+
+// SetSessionRootFn wires a per-agent working-root override used in local (non-sandbox)
+// mode. Returning "" keeps the default <workDir>/sessions/<sessionID> directory.
+func (c *ChatAgent) SetSessionRootFn(fn func(agentKey string) string) { c.sessionRootFn = fn }
 
 func (c *ChatAgent) maxTokens() int {
 	if c.maxTokensFn == nil {
@@ -128,6 +137,17 @@ func (c *ChatAgent) Chat(ctx context.Context, agentKey, sessionID, message strin
 	if sandboxActive && sbTarget.Scope == sandbox.ScopeTask {
 		sessionWorkDir = sbMgr.Config().LocalRootFor(sbTarget)
 	}
+	// Dev agents (team_dev_*) work on the project itself: in local mode their file
+	// tools and shell CWD are rooted at the repo instead of the per-conversation
+	// session dir (which stays the place for transcripts/tmp/output spills).
+	fileRoot := sessionWorkDir
+	workingDir := sessionWorkDir
+	if !sandboxActive && c.sessionRootFn != nil {
+		if root := strings.TrimSpace(c.sessionRootFn(agentKey)); root != "" {
+			fileRoot = root
+			workingDir = root
+		}
+	}
 	_ = os.MkdirAll(sessionWorkDir, 0o755)
 	ctx = intercept.WithReviewWorkingDirectory(ctx, sessionWorkDir)
 
@@ -135,7 +155,7 @@ func (c *ChatAgent) Chat(ctx context.Context, agentKey, sessionID, message strin
 	// visible skills/MCP and lets the DB tools table filter/override. DefaultTools
 	// have no tools-table rows, so they always pass through.
 	base := guardedDefaultTools()
-	displayWorkDir := sessionWorkDir
+	displayWorkDir := workingDir
 	displayDataDir := c.workDir
 	tmpDir := ""
 	if sandboxActive {
@@ -148,9 +168,9 @@ func (c *ChatAgent) Chat(ctx context.Context, agentKey, sessionID, message strin
 		displayDataDir = sandbox.ContainerWorkDir
 	} else {
 		tmpDir = ensureTmpDir(sessionWorkDir)
-		base = wrapLocalFileTools(base, sessionWorkDir, "")
+		base = wrapLocalFileTools(base, fileRoot, "")
 	}
-	ctx = WithRunInfo(ctx, RunInfo{SessionID: sessionID, WorkDir: sessionWorkDir, TmpDir: tmpDir})
+	ctx = WithRunInfo(ctx, RunInfo{AgentKey: agentKey, SessionID: sessionID, WorkDir: workingDir, TmpDir: tmpDir})
 	tools, def, cleanup := AugmentTools(ctx, agentKey, base)
 	defer cleanup()
 
@@ -197,7 +217,7 @@ func (c *ChatAgent) Chat(ctx context.Context, agentKey, sessionID, message strin
 		TavilySearchAPIKey: ws.TavilyKey,
 		WebSearchProxy:     ws.Proxy,
 		BashEnv:            bashEnv, // Bash 子命令默认走代理+信任 CA
-		WorkingDir:         sessionWorkDir,
+		WorkingDir:         workingDir,
 		MaxDuration:        maxDuration,
 		Compaction:         compactionConfig(c.window),
 		Todos:              actool.NewTodoStore(),

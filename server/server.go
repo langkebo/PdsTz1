@@ -639,6 +639,7 @@ func (s *Server) applyLLM(cfg agent.Config) error {
 	s.chatAgent.SetNonStreaming(nonStreamingResolver(cfg))
 	s.chatAgent.SetMaxTokens(maxTokensResolver(cfg))
 	s.chatAgent.SetNoaEnabled(s.m.NoaCompactionEnabled) // 实验功能:noa 上下文压缩(每 run 读)
+	s.chatAgent.SetSessionRootFn(s.chatSessionRoot)     // 二开团队(team_dev_*)本地工作目录=项目根
 	s.llmProv = prov
 	s.llmCfg = cfg
 	s.llmOn = true
@@ -696,6 +697,21 @@ func (s *Server) effectiveProfileForAgent(agentKey string, pinID *int64) *int64 
 		}
 	}
 	return pinID
+}
+
+// chatSessionRoot returns the local working-root override for a chat agent key.
+// 二开团队（team_dev_*）需要直接改 PdsTz 项目本身：本地模式下把它们的文件工具与
+// shell CWD 定向到项目根（data 目录的上级且存在 go.mod），而不是被限制在
+// data/sessions/conv-<id>；其它 agent 返回 "" 保持默认会话目录。
+func (s *Server) chatSessionRoot(agentKey string) string {
+	if s == nil || s.m == nil || !strings.HasPrefix(agentKey, "team_dev_") {
+		return ""
+	}
+	root := filepath.Dir(s.m.dir)
+	if st, err := os.Stat(filepath.Join(root, "go.mod")); err == nil && !st.IsDir() {
+		return root
+	}
+	return ""
 }
 
 // resolveChatAgent picks the ChatAgent for one conversation: the agent's own
@@ -843,6 +859,7 @@ func (s *Server) chatAgentForProfile(id int64) *agent.ChatAgent {
 	ca.SetNonStreaming(nonStreamingResolver(cfg))
 	ca.SetMaxTokens(maxTokensResolver(cfg))
 	ca.SetNoaEnabled(s.m.NoaCompactionEnabled) // 实验功能:noa 上下文压缩(每 run 读)
+	ca.SetSessionRootFn(s.chatSessionRoot)     // 二开团队(team_dev_*)本地工作目录=项目根
 	s.profMu.Lock()
 	if ex := s.profChatAgents[id]; ex != nil { // lost the race → keep the winner
 		ca = ex

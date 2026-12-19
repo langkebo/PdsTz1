@@ -40,6 +40,13 @@ func TestTeamDevBotSeedsShape(t *testing.T) {
 				t.Fatalf("%s prompt still contains Windows-only marker %q", b.Key, bad)
 			}
 		}
+		// 二开协作：提示词必须告诉主控/成员实际可用的分派工具，避免再声称缺少 spawn_task。
+		if !strings.Contains(b.Prompt, "delegate_agent") {
+			t.Fatalf("%s prompt missing delegate_agent collaboration guide", b.Key)
+		}
+		if strings.Contains(b.Prompt, "spawn_task 起子任务") {
+			t.Fatalf("%s prompt still suggests spawn_task for dev delegation", b.Key)
+		}
 	}
 }
 

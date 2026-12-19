@@ -1,5 +1,7 @@
 package db
 
+import "strings"
+
 // 二开 / 维护专门 Bot（P2-13c，对应 docs/优化方案-2026-12-18.md 问题 14 / 方案 13）。
 //
 // 背景：原文档 DSBOT-TEAM-PRESETS.md §7 有一套「二开协作」本地团队（Chief / Dsbot二开 /
@@ -25,6 +27,16 @@ type teamDevBotSeed struct {
 	Prompt string
 }
 
+// 二开协作（delegate_agent）说明：seed 时写入新库的提示词；已有库由
+// upgradeTeamDevDelegatePrompts 追加到当前提示词版本（只追加不覆盖用户改动）。
+const teamDevLeadDelegateGuide = `二开协作分派（delegate_agent）：
+- 本平台对话里没有 spawn_task，也没有 DSH Bot 群的 @Name/message_bot 消息总线；要把子任务派给成员，只能调用 delegate_agent 工具。
+- agent 填 team_dev_dsh（DSH 插件维护：DSH Linux 宿主/profile/插件层）或 team_dev_app（应用维护：Go 后端 + Next 前端 + Linux 脚本/MCP 组件）；task 写清目标、涉及文件/目录、红线约束、必跑校验与要回传的结果；context 可附已查到的线索。
+- 一次调用派一个子任务；拿到子代理返回后自己核对关键证据与校验结果，再决定合并、补派或收口；小型问题可直接答复或只派给最合适的一个成员。不要声称使用不存在的工具。`
+
+const teamDevSubDelegateGuide = `协作方式（被主控分派）：
+- 你通常由开发主控（team_dev_lead）通过 delegate_agent 在独立子会话中调用：专注完成本次子任务，不要再分派其他子代理；返回「改了哪些文件 + 校验结果 + 遗留风险/待人工确认点」。`
+
 var teamDevBotSeeds = []teamDevBotSeed{
 	{
 		Key:  "team_dev_lead",
@@ -46,7 +58,7 @@ var teamDevBotSeeds = []teamDevBotSeed{
 - 改完必须过 Linux 校验门禁：gofmt；go vet ./...；go build -tags embedui -ldflags "-s -w -X main.version=0.3.0" -o /tmp/pdstz-check ./cmd/pdstz（勿直接覆盖运行中的根 pdstz，发布时先备份再替换）；go test ./server/ -count=1；sh scripts/test-linux.sh（默认 8 包，每包独立临时库，PG 5433）；脚本改动必须 sh -n，Python 改动必须 python3 -m py_compile，Node 改动必须 node --check scripts/dsh-linux/dsh-host.mjs；DSH/种子/pnpm 相关跑 node scripts/patch-dsbot-dsh030.mjs --check dsh-home/profiles/desktop/node_modules/ds-bot、node scripts/patch-dsh-pentest-dsh030.mjs --check /root/Desktop/PdsTz、node scripts/sanitize-seed.mjs --check、node scripts/fix-pnpm-link.mjs --check、python3 scripts/dsh-linux/patch-profile-linux.py /root/Desktop/PdsTz（幂等）。注意 scripts/dev-eval.mjs 仅适用于旧开发平台历史环境，Kali 上以以上清单为准；
 - 一次只让一个成员改同一文件，避免并发写冲突。
 
-输出：每次二开给「改了哪些文件 / 跑了哪些校验及结果 / 有无踩坑或待人工确认的点」，并把本次记录追加到 docs/dev-archive.jsonl（genid、parent、files、校验结果、valid_parent、commit 或 bak 备份名）。`,
+输出：每次二开给「改了哪些文件 / 跑了哪些校验及结果 / 有无踩坑或待人工确认的点」，并把本次记录追加到 docs/dev-archive.jsonl（genid、parent、files、校验结果、valid_parent、commit 或 bak 备份名）。` + "\n\n" + teamDevLeadDelegateGuide,
 	},
 	{
 		Key:  "team_dev_dsh",
@@ -73,7 +85,7 @@ var teamDevBotSeeds = []teamDevBotSeed{
 
 红线：不碰 dsh-home-seed 出厂预设；不改渗透工具/白名单；不提交运行态数据（dsh-home/**、data/**、logs/**）与凭据；不把 0600 状态文件放宽；改动若为 git 仓库则走 git 可回滚，否则改前 cp -a 备份。
 
-纪律：改完必须跑对应校验；失败即回滚并报告。输出：改了哪些文件 + 校验结果 + 是否需要重启 DSH/后端生效 + 踩坑点。`,
+纪律：改完必须跑对应校验；失败即回滚并报告。输出：改了哪些文件 + 校验结果 + 是否需要重启 DSH/后端生效 + 踩坑点。` + "\n\n" + teamDevSubDelegateGuide,
 	},
 	{
 		Key:  "team_dev_app",
@@ -92,7 +104,7 @@ var teamDevBotSeeds = []teamDevBotSeed{
 
 红线：不碰 dsh-home-seed 出厂预设、不改渗透 Bot 红线/白名单、不把运行态数据（dsh-home/**、pgdata/**、data/**、c2-vshell/db/**）与凭据提交/外发、不全局放宽鉴权；改动若目录是 git 仓库则走 git 可回滚，否则改前 cp -a 备份。
 
-纪律：构建通过 + 上述门禁全绿 + 必要冒烟通过才算完成。输出：改了哪些文件 + 构建/测试/冒烟结果 + 需人工确认的点。`,
+纪律：构建通过 + 上述门禁全绿 + 必要冒烟通过才算完成。输出：改了哪些文件 + 构建/测试/冒烟结果 + 需人工确认的点。` + "\n\n" + teamDevSubDelegateGuide,
 	},
 }
 
@@ -117,4 +129,45 @@ RETURNING id`, b.Key, b.Name, b.Desc).Scan(&agentID)
 		}
 	}
 	return d.SetSetting("team_bots_dev_v1", "done")
+}
+
+// upgradeTeamDevDelegatePrompts 为已有库里的 3 个二开 Bot 当前提示词追加
+// delegate_agent 协作说明（一次性、幂等，flag team_dev_delegate_prompt_v1）。
+// 只追加不覆盖：用户改过的提示词保留；已含 delegate_agent 的跳过。
+func (d *DB) upgradeTeamDevDelegatePrompts() error {
+	if v, _, _ := d.GetSetting("team_dev_delegate_prompt_v1"); v == "done" {
+		return nil
+	}
+	guides := map[string]string{
+		"team_dev_lead": teamDevLeadDelegateGuide,
+		"team_dev_dsh":  teamDevSubDelegateGuide,
+		"team_dev_app":  teamDevSubDelegateGuide,
+	}
+	for key, guide := range guides {
+		a, err := d.GetAgentByKey(key)
+		if err != nil || a == nil {
+			continue
+		}
+		cur, err := d.CurrentPrompt(a.ID)
+		if err != nil || strings.Contains(cur, "delegate_agent") {
+			continue
+		}
+		if strings.TrimSpace(cur) == "" {
+			for _, b := range teamDevBotSeeds {
+				if b.Key == key {
+					cur = b.Prompt
+					break
+				}
+			}
+			if _, err := d.SavePrompt(a.ID, cur, "二开协作：delegate_agent 子代理分派", "system"); err != nil {
+				return err
+			}
+			continue
+		}
+		next := strings.TrimRight(cur, "\n") + "\n\n" + guide + "\n"
+		if _, err := d.SavePrompt(a.ID, next, "二开协作：delegate_agent 子代理分派", "system"); err != nil {
+			return err
+		}
+	}
+	return d.SetSetting("team_dev_delegate_prompt_v1", "done")
 }
