@@ -4,7 +4,9 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"iter"
 	"net/http"
@@ -417,7 +419,22 @@ func TestSideTaskContextModelUnavailableIsDistinct(t *testing.T) {
 	t.Cleanup(func() { _ = f.m.pg.DeleteTask(id) })
 	var profileID int64
 	var originalAPIKey string
-	if err := f.m.pg.QueryRow(`SELECT id, COALESCE(api_key, '') FROM llm_profiles WHERE is_default=true ORDER BY id LIMIT 1`).Scan(&profileID, &originalAPIKey); err != nil {
+	err = f.m.pg.QueryRow(`SELECT id, COALESCE(api_key, '') FROM llm_profiles WHERE is_default=true ORDER BY id LIMIT 1`).Scan(&profileID, &originalAPIKey)
+	if errors.Is(err, sql.ErrNoRows) {
+		// Self-contained: earlier tests clean up their profiles, so create the
+		// active profile this case deliberately breaks.
+		profileID, err = f.m.pg.SaveProfile(&db.LLMProfile{Name: "side-model-unavailable", Format: "openai", BaseURL: "http://fixture.invalid", Model: "fixture", APIKey: "temporary-key"})
+		if err == nil {
+			err = f.m.pg.SetActiveProfile(profileID)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			_, _ = f.m.pg.Exec(`UPDATE llm_profiles SET is_default=false WHERE id=$1`, profileID)
+			_ = f.m.pg.DeleteProfile(profileID)
+		})
+	} else if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {

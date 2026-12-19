@@ -25,6 +25,15 @@ func TestCoreTaskLifecyclePG(t *testing.T) {
 	defer m.Close()
 	td := t.TempDir()
 	s := New(context.Background(), m, td, td, td)
+	// Isolate the lifecycle test from whatever LLM profile is active in a shared
+	// test database (or configured via env): otherwise goal seeding calls an
+	// external endpoint and no goal node lands inside the 3s poll window. With no
+	// provider, createGoals falls back to the raw task goal immediately.
+	s.cfgMu.Lock()
+	s.llmOn = false
+	s.llmProv = nil
+	s.chatAgent = nil
+	s.cfgMu.Unlock()
 	h := s.Handler()
 	tok, err := signJWT(s.jwtKey)
 	if err != nil {

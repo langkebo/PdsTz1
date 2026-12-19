@@ -360,6 +360,70 @@ func (t *ToolSet) graphOverview() actool.CoreTool {
 		})
 }
 
+// taskScopeOverview returns the current task's scope rows for graph_overview's
+// coverage block. Company rows are expanded with the company's configured scope
+// rules (using the raw rule values) and keyword list so the planner sees the
+// actual authorization boundary instead of just "company: X".
+func (t *ToolSet) taskScopeOverview() []map[string]any {
+	if t.as == nil || t.taskID <= 0 {
+		return nil
+	}
+	rows, err := t.as.ListTaskScope(t.taskID)
+	if err != nil || len(rows) == 0 {
+		return nil
+	}
+	out := make([]map[string]any, 0, len(rows))
+	for _, row := range rows {
+		entry := map[string]any{"id": row.ID, "kind": row.Kind, "source": row.Source}
+		if row.Reason != "" {
+			entry["reason"] = row.Reason
+		}
+		if row.CompanyID != nil {
+			entry["company_id"] = *row.CompanyID
+		}
+		if row.CompanyName != "" {
+			entry["company_name"] = row.CompanyName
+		}
+		switch {
+		case row.Domain != "":
+			entry["domain"] = row.Domain
+			entry["value"] = row.Domain
+		case row.Net != "":
+			entry["net"] = row.Net
+			entry["value"] = row.Net
+		case row.Value != "":
+			entry["value"] = row.Value
+		}
+		if row.Kind == "company" && row.CompanyID != nil && t.cs != nil {
+			if rules, err := t.cs.GetScope(*row.CompanyID); err == nil {
+				scopes := make([]map[string]any, 0, len(rules))
+				keywords := make([]string, 0)
+				for _, rule := range rules {
+					val := rule.Raw
+					if val == "" {
+						switch {
+						case rule.Domain != "":
+							val = rule.Domain
+						case rule.Net != "":
+							val = rule.Net
+						default:
+							val = rule.Value
+						}
+					}
+					scopes = append(scopes, map[string]any{"kind": rule.Kind, "value": val})
+					if rule.Kind == "keyword" {
+						keywords = append(keywords, val)
+					}
+				}
+				entry["company_scope"] = scopes
+				entry["company_keywords"] = keywords
+			}
+		}
+		out = append(out, entry)
+	}
+	return out
+}
+
 // graphOverviewData computes the distilled situational snapshot shared by the
 // graph_overview tool and the planner's wake-up prompt (which pre-injects it so
 // the model needn't spend a turn calling the tool — every plan round starts with
@@ -537,6 +601,10 @@ func (t *ToolSet) graphOverviewData() map[string]any {
 	if t.as != nil && t.ts != nil && t.taskID > 0 {
 		{
 			m := map[string]any{}
+			if scope := t.taskScopeOverview(); len(scope) > 0 {
+				// task_scope 是任务授权边界：即使覆盖度统计被关闭也保留 scope 本身。
+				m["scope"] = scope
+			}
 			if !t.coverageDisabled {
 				if cov, err := t.as.TaskCoverageWithSources(t.taskID); err == nil {
 					m["denominator"] = cov.Denominator

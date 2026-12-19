@@ -150,6 +150,11 @@ func TestInterceptApprovalFilters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// 日期过滤测试用的是 2099-01-01；这条记录刚插入时 created_at 为当前时间，
+	// 需与前面造的数据对齐，否则日期条件本身就会把它排除。
+	if _, err := d.Exec(`UPDATE intercept_pending SET created_at='2099-01-01' WHERE id=$1`, searchID); err != nil {
+		t.Fatal(err)
+	}
 	res, err = d.ListTaskInterceptsPage(scope, 1, 20, InterceptApprovalFilter{Search: "example.test"})
 	if err != nil || res.Total != 1 || len(res.Items) != 1 || res.Items[0].ID != searchID {
 		t.Fatalf("snapshot search total=%d rows=%d err=%v", res.Total, len(res.Items), err)
@@ -167,6 +172,13 @@ func TestInterceptApprovalFilters(t *testing.T) {
 	})
 	if err != nil || res.Total != 1 || len(res.Items) != 1 || res.Items[0].ID != searchID {
 		t.Fatalf("date search total=%d rows=%d err=%v", res.Total, len(res.Items), err)
+	}
+	// 邻近日期的过滤必须真正生效（同一条记录不应命中）。
+	res, err = d.ListTaskInterceptsPage(scope, 1, 20, InterceptApprovalFilter{
+		Search: "example.test", CreatedFrom: "2099-01-02", CreatedTo: "2099-01-02",
+	})
+	if err != nil || res.Total != 0 || len(res.Items) != 0 {
+		t.Fatalf("date exclusion total=%d rows=%d err=%v", res.Total, len(res.Items), err)
 	}
 }
 

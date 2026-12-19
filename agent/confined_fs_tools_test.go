@@ -81,13 +81,19 @@ func TestConfinedFileToolsRefuseSymlinkEscape(t *testing.T) {
 	if out := call("Read", `{"file_path":"/workspace/inner"}`); !strings.Contains(out, "hello needle") {
 		t.Errorf("Read of in-workspace symlink failed: %s", out)
 	}
-	if out := call("Write", `{"file_path":"/workspace/new/dir/a.txt","content":"abc"}`); !strings.Contains(out, "Created /workspace/new/dir/a.txt") {
+	// Output paths follow the host separator (Windows rewrites /workspace/... to
+	// /workspace\...), so normalise both raw and JSON-escaped separators.
+	norm := func(s string) string {
+		s = strings.ReplaceAll(s, `\\`, "/")
+		return strings.ReplaceAll(s, `\`, "/")
+	}
+	if out := call("Write", `{"file_path":"/workspace/new/dir/a.txt","content":"abc"}`); !strings.Contains(norm(out), "Created /workspace/new/dir/a.txt") {
 		t.Errorf("Write: %s", out)
 	}
 	if out := call("Edit", `{"file_path":"/workspace/new/dir/a.txt","old_string":"abc","new_string":"xyz"}`); !strings.Contains(out, "Edited") {
 		t.Errorf("Edit: %s", out)
 	}
-	if out := call("Glob", `{"pattern":"**/*.txt"}`); !strings.Contains(out, "/workspace/new/dir/a.txt") {
+	if out := call("Glob", `{"pattern":"**/*.txt"}`); !strings.Contains(norm(out), "/workspace/new/dir/a.txt") {
 		t.Errorf("Glob: %s", out)
 	}
 	if out := call("LS", `{"path":"/workspace/sub"}`); !strings.Contains(out, "notes.txt") {
