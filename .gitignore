@@ -117,3 +117,6 @@ Thumbs.db
 
 # 重复的 workflow-pipeline 副本（与 resources/workflow/A线-workflow-pipeline 同源同内容；运行时用后者）
 /mcp-servers/workflow-pipeline/
+
+# 本地工具状态（不入 git）
+/.workbuddy/
