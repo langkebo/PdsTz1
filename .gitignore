@@ -79,6 +79,8 @@ Thumbs.db
 /dsh-home-seed/
 /c2/
 /c2-vshell/
+/dsh-linux/
+config.json.bak-*
 /pg/
 /pgdata/
 /tools/

@@ -4,7 +4,7 @@ description: "处理 Word 文档时用:创建、读取、编辑 .docx 与模板,
 version: 1.0.0
 author: Anthropic (adapted by Nous Research)
 license: Proprietary. LICENSE.txt has complete terms
-platforms: [linux, macos, windows]
+platforms: [linux]
 metadata:
   hermes:
     tags: [Word, DOCX, Documents, Office, Productivity]

@@ -72,7 +72,7 @@ evidence 自动标注 "[来源: finding 自动转换, 待人工确认]"。
 - 平台 AI 落库链路(2026-08-12 验证): 平台发任务(eino-agent/stream, 任务书
   带 A线B线方法论 + 落库 SOP) → 平台 AI 执行(chrome/terminal/pentrack MCP) →
   自动落库 pentrack(项目/资产/事实/漏洞) → 双写回平台。任务书模板:
-  `C:\Users\test\AppData\Local\Temp\platform_pentest.py`(build_pentest_prompt)
+  `/tmp/platform_pentest.py`(build_pentest_prompt)
 - ⚠️ A线条件规则(2026-08-12 用户定): 任务书按目标类型分流——**URL 资产
   (带端口/路径, 如 IP:port、domain:port、http://)跳过 A线**, 直接 B线 chrome
   验证; **只有裸 IP/多目标 IP/子域名才做 A线** 资产发现(fscan/端口/指纹)。
@@ -91,7 +91,7 @@ evidence 自动标注 "[来源: finding 自动转换, 待人工确认]"。
 轻量渗透作业知识库:AI 通过 MCP 自动落库(事实/资产/漏洞/攻击链/产物),人通过 CLI 查询/导出/报告。无 Web。纯 Python 标准库零依赖。
 
 ## 架构
-- 项目根: `C:\app\drt\platform\mcp\pentrack\`
+- 项目根: `/root/Desktop/PdsTz/mcp\pentrack\`
 - `pentrack.py` — CLI 入口(argparse,业务全调 core.services)
 - `mcp_server.py` — MCP stdio 入口(25 个工具,业务全调 core.services)
 - `core/db.py` — SQLite 单文件(pentrack.db),schema + PRAGMA user_version 迁移
@@ -128,7 +128,7 @@ projects / facts(+fact_edges 图谱) / assets(dedup_key) / vulnerabilities(evide
 - **export**: `export [--out 文件]` / MCP `project_export`——项目全量 JSON
   (project + facts + fact_edges + assets + vulnerabilities + attack_chain{nodes,edges}
   + artifacts),落盘 exports/<项目名>_<时间戳>.json,MCP 返回 {path, exported_at, counts}。
-  备份/迁移/交接用;项目名过滤 Windows 非法字符。
+  备份/迁移/交接用;项目名过滤文件名非法字符。
 - **report 双模板 + 风险统计**: `report gen [--template full|simple]` / MCP
   report_generate 的 template 参数——full(默认)含资产/漏洞/事实图谱/攻击链/产物;
   simple 省略事实图谱与攻击链(保留资产/漏洞/产物)。两种模板都含「风险统计」表:
@@ -195,7 +195,7 @@ projects / facts(+fact_edges 图谱) / assets(dedup_key) / vulnerabilities(evide
 - 新增 `tests/test_all.py`: 设 `PENTRACK_DB=~/pentrack/test_all.db` 先删旧库,走完整流程(proj->facts+edge->assets含重复->vuln->chain node+edge->artifact->report),断言 facts=2/assets=2(重复跳过)/vulns=1/报告含"渗透测试报告",全过打印 ALL TESTS PASSED。
 - 坑: 环境变量 PENTRACK_DB 必须在 `import core.db` **之前**设置(core.db.DB_PATH 导入时读取)。
 - 坑: 资产 dedup 靠 assets.dedup_key UNIQUE,插入重复需捕获 sqlite3.IntegrityError 并 rollback,测试里"2个不同+1个重复"才是正确验证姿势。
-- 坑: 报告文件名用项目名需过滤 Windows 非法字符 `\/:*?"<>|`。
+- 坑: 报告文件名用项目名需过滤文件名非法字符 `\/:*?"<>|`。
 - 测试结果: ALL TESTS PASSED(9 项断言全 PASS),报告 5 章节齐全。
 
 ## 测试记录
@@ -250,7 +250,7 @@ ALL TESTS PASSED
   fact_search/ping), exit 0 + stderr 空。
 - 生效条件:重启 Hermes 后工具注册为 mcp_pentrack_*(不能热加载)。
 - **enabled 缺省即启用**(2026-08-09 验证):chrome 段也没写 enabled 却正常加载,
-  缺字段不阻塞注册。MCP 子进程启动记录看 `~/AppData/Local/hermes/logs/mcp-stderr.log`
+  缺字段不阻塞注册。MCP 子进程启动记录看 `/root/Desktop/PdsTz/logs/mcp-stderr.log`
   (每次 "starting MCP server 'pentrack'" 后无 stderr = 健康);会话内工具目录是
   启动时快照,会话开始后才拉起的 MCP 不会出现在当前会话,需重启/新会话。
 - **手动握手自检**(不依赖 Hermes,须模拟 Hermes 的分行读取):subprocess 起
@@ -268,9 +268,9 @@ ALL TESTS PASSED
   report 字段变 list;须解包 `text, path = generate(pid)`(兼容只返回 str 的情况)。
 - **测试脚本陷阱**:`json.dumps("this is not json")` 会产出带引号的合法 JSON 字符串,
   测 parse error 必须传原文行,否则服务器按合法 JSON 字符串走 -32603。
-- 本机 Git Bash 缺失,terminal/read_file/write_file/patch 全挂,用 windows-no-bash
+- Kali/Linux 下 bash 可用；若 Hermes 终端工具异常，回退到内置 Python 标准库执行
   skill 的 win_fallback.py + execute_code 读写/测试(管道实测用 subprocess 模拟)。
-- stdout 必须 reconfigure(encoding="utf-8"),Windows 管道下避免中文乱码。
+- stdout 必须 reconfigure(encoding="utf-8")，Kali 终端/LANG 未设 UTF-8 时也避免中文乱码。
 - 测试污染防护:project_select 会写真实 ~/pentrack/.current,测试前后要备份/恢复;
   PENTRACK_DB 指向临时库隔离数据。
   ⚠️ **2026-08-09 实测坑**: test_all.py 的 CLI 层测试(proj add)会污染真实 .current,

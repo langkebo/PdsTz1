@@ -90,13 +90,31 @@ func (s *Server) runSelfcheckAsync() {
 		s.selfcheck = newSelfcheckState()
 	}
 	go func() {
-		// Linux/Kali：DSH 内核（Electron PE）不在本机，不等 DSH 就绪，
-		// 直接跑「平台 n/a + C2 后端」自检（见 docs/跨平台兼容与C2替换方案 Phase 3）。
+		// Linux/Kali：DSH 内核以纯 Node 宿主运行（scripts/dsh-linux/dsh-host.mjs）。
+		// 开启 dsh_auto_start 时等 DSH 就绪（最多 selfcheckWaitDSH）再跑真实自检；
+		// 未开启则按当前运行状态直接自检（未运行会如实标 dirty）。
 		if runtime.GOOS != "windows" {
+			if config.DSHAutoStart() {
+				deadline := time.Now().Add(selfcheckWaitDSH)
+				for {
+					if st := s.dsh.status(); st.Running && st.URL != "" {
+						break
+					}
+					if time.Now().After(deadline) {
+						break
+					}
+					time.Sleep(1500 * time.Millisecond)
+				}
+			}
 			r := s.runSelfcheck()
-			log.Printf("[selfcheck] overall=%s (linux: DSH n/a)", r.Overall)
-			if r.Checks[c2SelfcheckKey].OK == false {
-				log.Printf("[selfcheck] %s: %s", c2SelfcheckKey, r.Checks[c2SelfcheckKey].Detail)
+			log.Printf("[selfcheck] overall=%s dsh=%v runner=%v", r.Overall, r.DSH.OK, r.Runner.OK)
+			for k, it := range r.Checks {
+				if !it.OK {
+					log.Printf("[selfcheck] %s: %s", k, it.Detail)
+				}
+			}
+			if len(r.Notes) > 0 {
+				log.Printf("[selfcheck] notes: %s", strings.Join(r.Notes, "; "))
 			}
 			s.saveSelfcheck(r)
 			return
@@ -198,29 +216,181 @@ func (s *Server) runSelfcheck() *SelfcheckResult {
 // c2SelfcheckKey 是自检里 C2 后端检查项的键名。
 const c2SelfcheckKey = "c2_backend"
 
-// linuxSelfcheckNAKeys 是 Windows/DSH 专属的静态检查项，Linux 上标记为 n/a。
-var linuxSelfcheckNAKeys = []string{
-	"dsh_install", "asar_patches", "dsbot_dsh030",
-	"seed", "seed_drift", "vendor_tgz", "pentest_dsh030",
-}
-
-// runSelfcheckLinux 是 Linux(Kali) 上的自检：DSH/asar 等 Windows 专属项标 n/a(ok)，
-// 只对真实可用的 C2 后端（vshell/deshell）做检查并据此给 overall。
+// runSelfcheckLinux 是 Linux(Kali) 上的真实自检：
+//   - 静态项：DSH（纯 Node 宿主）安装/提取产物、运行时补丁标记、profile 依赖补齐、
+//     ds-bot 适配、seed/漂移、vendor tgz、dsh-pentest 兼容；
+//   - 运行项：DSH 宿主是否在跑 + 网关 RPC（session/list）可达；
+//   - C2：vshell 后端可配置/运行。
+//
+// 任一静态项或运行项失败 → overall=degraded；DSH 未运行 → overall=dirty。
 func (s *Server) runSelfcheckLinux(r *SelfcheckResult) *SelfcheckResult {
-	na := SelfcheckItem{OK: true, Detail: "n/a (Linux: DSH 内核不在本机)"}
-	for _, k := range linuxSelfcheckNAKeys {
-		r.Checks[k] = na
-	}
-	r.DSH = na
-	r.Runner = na
+	home := config.DSHHome()
+	r.Checks["dsh_install"] = staticCheckDSHLinuxInstall(home)
+	r.Checks["asar_patches"] = staticCheckLinuxAsarPatches(home)
+	r.Checks["profile_deps"] = staticCheckLinuxProfileDeps(home)
+	r.Checks["dsbot_dsh030"] = staticCheckDsbot030(home)
+	r.Checks["seed"] = staticCheckSeed(home)
+	r.Checks["seed_drift"] = staticCheckSeedDrift(home)
+	r.Checks["vendor_tgz"] = staticCheckVendorTgz(home)
+	r.Checks["pentest_dsh030"] = staticCheckPentest030(home)
 	r.Checks[c2SelfcheckKey] = staticCheckC2Backend(s.deshell)
+	r.Notes = append(r.Notes, "platform=linux")
+
+	st := s.dsh.status()
+	if !st.Running || st.URL == "" {
+		r.Overall = "dirty"
+		r.DSH = SelfcheckItem{OK: false, Detail: "DSH Linux Node 宿主未运行，无法验证网关 RPC"}
+		r.Runner = SelfcheckItem{OK: false, Detail: "DSH 未运行，未做网关 RPC 探测"}
+		r.Notes = append(r.Notes, "dsh not running")
+		s.saveSelfcheck(r)
+		return r
+	}
+	r.DSH = SelfcheckItem{OK: true, Detail: "DSH Linux Node 宿主运行中: " + st.URL}
+	r.Runner = selfcheckViaGatewayLinux(st.URL)
 	r.Overall = "ok"
-	if !r.Checks[c2SelfcheckKey].OK {
+	for _, it := range r.Checks {
+		if !it.OK {
+			r.Overall = "degraded"
+		}
+	}
+	if !r.Runner.OK {
 		r.Overall = "degraded"
 	}
-	r.Notes = append(r.Notes, "platform=linux")
 	s.saveSelfcheck(r)
 	return r
+}
+
+// staticCheckDSHLinuxInstall 检查 Linux 纯 Node 宿主（dsh-linux/）是否已提取齐全。
+func staticCheckDSHLinuxInstall(home string) SelfcheckItem {
+	if home == "" {
+		return SelfcheckItem{OK: false, Detail: "未配置 DSH 安装目录（PdsTz_DSH_HOME / dsh.dsh_home）"}
+	}
+	must := []string{
+		filepath.Join(home, "scripts", "dsh-linux", "dsh-host.mjs"),
+		filepath.Join(home, "dsh-linux", "desktop-runtime.json"),
+		filepath.Join(home, "dsh-linux", "node_modules", "@deepseek-ai", "dsh-desktop-host", "lib", "index.js"),
+		filepath.Join(home, "dsh-home", "profiles", "desktop"),
+	}
+	var missing []string
+	for _, p := range must {
+		if !fileExists(p) {
+			rel, err := filepath.Rel(home, p)
+			if err != nil {
+				rel = p
+			}
+			missing = append(missing, rel)
+		}
+	}
+	if len(missing) > 0 {
+		return SelfcheckItem{OK: false, Detail: "DSH Linux 宿主文件缺失: " + strings.Join(missing, ", ")}
+	}
+	return SelfcheckItem{OK: true, Detail: "DSH Linux Node 宿主 OK: " + home}
+}
+
+// staticCheckLinuxAsarPatches 检查 Linux 提取产物里的运行时补丁标记与 profile 补丁
+// （等价于 Windows 的 app.asar 补丁检查）。
+func staticCheckLinuxAsarPatches(home string) SelfcheckItem {
+	if home == "" {
+		return SelfcheckItem{OK: false, Detail: "DSH 安装目录未知"}
+	}
+	files := []struct {
+		rel    string
+		marker string
+	}{
+		{
+			filepath.Join("dsh-linux", "node_modules", "@deepseek-ai", "dsh-host-authentication-desktop", "lib", "index.js"),
+			"PDSTZ_NOAUTH_V1",
+		},
+		{
+			filepath.Join("dsh-linux", "node_modules", "@deepseek-ai", "dsh-subprocess-local", "lib", "index.js"),
+			"PDS_RUNNER_STDERR_V1",
+		},
+	}
+	var missing []string
+	for _, f := range files {
+		b, err := os.ReadFile(filepath.Join(home, f.rel))
+		if err != nil {
+			missing = append(missing, f.rel+"(读取失败)")
+			continue
+		}
+		if !strings.Contains(string(b), f.marker) {
+			missing = append(missing, f.rel+"("+f.marker+")")
+		}
+	}
+	patchPath := filepath.Join(home, "dsh-home", "profiles", "desktop", "cordis.patch.yml")
+	if b, err := os.ReadFile(patchPath); err != nil {
+		missing = append(missing, "cordis.patch.yml(读取失败)")
+	} else {
+		txt := string(b)
+		if !strings.Contains(txt, "process.platform === 'win32'") || !strings.Contains(txt, "DSH_DESKTOP_NODE_EXECUTABLE") {
+			missing = append(missing, "cordis.patch.yml(Linux profile 补丁未打)")
+		}
+	}
+	if len(missing) > 0 {
+		return SelfcheckItem{OK: false, Detail: "Linux 运行时补丁缺失: " + strings.Join(missing, "; ")}
+	}
+	return SelfcheckItem{OK: true, Detail: "Linux 运行时补丁与 profile 补丁齐全"}
+}
+
+// staticCheckLinuxProfileDeps 检查 profile 的关键运行时依赖是否存在（os.Stat 会跟随
+// 符号链接，Windows 盘符迁移导致的断链会在此暴露）。
+func staticCheckLinuxProfileDeps(home string) SelfcheckItem {
+	if home == "" {
+		return SelfcheckItem{OK: false, Detail: "DSH 安装目录未知"}
+	}
+	base := filepath.Join(home, "dsh-home", "profiles", "desktop", "node_modules")
+	// 注意：@deepseek-ai/dsh-agent-presets 仅 0.1.x 存在，DSH 0.3.0 已移除该包与
+	// 旧 preset-transfer 插件（见 cordis.patch.yml），这里只校验仍被宿主实际依赖的 pnpm。
+	deps := []string{
+		filepath.Join("pnpm", "package.json"),
+	}
+	var missing []string
+	for _, d := range deps {
+		if !fileExists(filepath.Join(base, d)) {
+			missing = append(missing, filepath.ToSlash(d))
+		}
+	}
+	if len(missing) > 0 {
+		return SelfcheckItem{OK: false, Detail: "profile 依赖缺失/断链: " + strings.Join(missing, ", ")}
+	}
+	return SelfcheckItem{OK: true, Detail: "profile 关键依赖齐全"}
+}
+
+// selfcheckViaGatewayLinux 通过 DSH Linux 网关做可达性探测（session/list）。
+// Linux 当前无可用会话，无法像 Windows 那样做 terminal/create 子进程探针，
+// 因此只验证网关 RPC 是否正常响应，并在 Detail 中如实说明。
+func selfcheckViaGatewayLinux(baseURL string) SelfcheckItem {
+	t0 := time.Now()
+	fail := func(msg string) SelfcheckItem {
+		return SelfcheckItem{OK: false, Detail: msg, Duration: time.Since(t0).Round(time.Millisecond).String()}
+	}
+	code, body, err := dshRPC(baseURL, "session/list", map[string]any{"_request": map[string]any{}})
+	if err != nil {
+		return fail("session/list RPC 失败: " + err.Error())
+	}
+	if code != 200 {
+		return fail(fmt.Sprintf("session/list http %d: %s", code, truncate(body, 200)))
+	}
+	var list struct {
+		Result struct {
+			OK    bool `json:"ok"`
+			Value struct {
+				Items []json.RawMessage `json:"items"`
+			} `json:"value"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(body), &list); err != nil {
+		return fail("session/list 响应解析失败: " + err.Error())
+	}
+	if !list.Result.OK {
+		return fail("session/list 返回 ok=false: " + truncate(body, 200))
+	}
+	dur := time.Since(t0).Round(time.Millisecond).String()
+	return SelfcheckItem{
+		OK:       true,
+		Detail:   fmt.Sprintf("DSH Linux 网关 RPC 可达（session/list 返回 %d 个会话；Linux 未做 terminal/create 子进程探针）", len(list.Result.Value.Items)),
+		Duration: dur,
+	}
 }
 
 // staticCheckC2Backend 检查 C2 后端（Linux=vshell / Windows=DesShell）是否可用。
@@ -328,9 +498,9 @@ func dshRPC(baseURL, method string, args map[string]any) (int, string, error) {
 }
 
 // selfcheckViaGateway 通过 DSH 网关做一次真实子进程验证：
-//  1) session/list 取一个可用会话（terminal/create 的 agentId 即 sessionId）；
-//  2) terminal/create 创建一个用户 shell —— 底层走 dsh-subprocess-local 的 spawn；
-//  3) terminal/close 关闭（幂等）。
+//  1. session/list 取一个可用会话（terminal/create 的 agentId 即 sessionId）；
+//  2. terminal/create 创建一个用户 shell —— 底层走 dsh-subprocess-local 的 spawn；
+//  3. terminal/close 关闭（幂等）。
 //
 // 返回 runner 检查项与探测用 sessionId。
 func selfcheckViaGateway(baseURL string) (SelfcheckItem, string) {
@@ -434,9 +604,9 @@ func staticCheckAsarPatches(home string) SelfcheckItem {
 	}
 	base := 8 + headerPickle
 	checks := map[string]string{
-		"lib/main.js":                                                                "PDS_WS_ORIGIN_V1",
+		"lib/main.js": "PDS_WS_ORIGIN_V1",
 		"dsh/node_modules/@deepseek-ai/dsh-host-authentication-desktop/lib/index.js": "PDSTZ_NOAUTH_V1",
-		"dsh/node_modules/@deepseek-ai/dsh-subprocess-local/lib/index.js":           "PDS_RUNNER_STDERR_V1",
+		"dsh/node_modules/@deepseek-ai/dsh-subprocess-local/lib/index.js":            "PDS_RUNNER_STDERR_V1",
 	}
 	var missing []string
 	for rel, marker := range checks {

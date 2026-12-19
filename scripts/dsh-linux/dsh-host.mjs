@@ -30,8 +30,10 @@ import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
   appendFileSync,
+  chmodSync,
   existsSync,
   mkdirSync,
+  readFileSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -62,6 +64,11 @@ const entry = join(
 );
 const pnpmEntry = join(primaryRuntime, "dependencies", "pnpm", "bin", "pnpm.mjs");
 
+let child = null;
+let ready = false;
+let childExited = false;
+let shuttingDown = false;
+
 function log(tag, msg) {
   const line = `[${new Date().toISOString()}] [${tag}] ${msg}`;
   try {
@@ -77,17 +84,30 @@ function writeJSONAtomic(file, obj) {
   try {
     mkdirSync(dirname(file), { recursive: true });
     const tmp = `${file}.tmp-${process.pid}`;
-    writeFileSync(tmp, JSON.stringify(obj, null, 2));
+    // 桥文件/运行态文件可能含 launch token：仅属主可读写
+    writeFileSync(tmp, JSON.stringify(obj, null, 2), { mode: 0o600 });
+    try {
+      chmodSync(tmp, 0o600);
+    } catch {}
     renameSync(tmp, file);
   } catch (e) {
     log("warn", `写 ${file} 失败: ${e?.message || e}`);
   }
 }
 
+function cleanupFiles() {
+  for (const f of [stateFile, portFile]) {
+    try {
+      rmSync(f, { force: true });
+    } catch {}
+  }
+}
+
 function fail(msg, code = 1) {
   log("fatal", msg);
+  cleanupFiles();
   try {
-    rmSync(stateFile, { force: true });
+    if (child && !childExited) child.kill("SIGKILL");
   } catch {}
   process.exit(code);
 }
@@ -119,6 +139,21 @@ env.DSH_PLATFORM_DB = (
 ).replace(/\\/g, "/");
 env.DSH_DRT_URL =
   process.env.DSH_DRT_URL || `http://127.0.0.1:${process.env.PdsTz_PORT || "8787"}`;
+// Electron 主进程原本会注入客户端版本；纯 Node 宿主不设会让 telemetry 插件
+// 因 serviceVersion 为空而 pending。这里从 dsh-desktop-host 的 package.json 读取。
+if (!env.DSH_CLIENT_VERSION) {
+  try {
+    const hostPkg = JSON.parse(
+      readFileSync(
+        join(runtimeDir, "node_modules", "@deepseek-ai", "dsh-desktop-host", "package.json"),
+        "utf8",
+      ),
+    );
+    if (hostPkg?.version) env.DSH_CLIENT_VERSION = hostPkg.version;
+  } catch {
+    /* 读不到则不注入 */
+  }
+}
 // pnpm 的 PATH 前置用系统 node 所在目录（随包 dependencies/node 是 Windows PE）。
 env.PATH = `${dirname(process.execPath)}${delimiter}${process.env.PATH || ""}`;
 
@@ -134,15 +169,13 @@ if (existsSync(pnpmEntry)) {
 }
 
 log("info", `拉起 DSH host: node ${args.join(" ")}`);
-const child = spawn(process.execPath, args, {
+child = spawn(process.execPath, args, {
   cwd: root,
   env,
   stdio: ["ignore", "pipe", "pipe", "ipc"],
 });
 
 const secret = randomBytes(32).toString("base64url"); // 43 字符 base64url
-let ready = false;
-let childExited = false;
 
 child.stdout?.setEncoding("utf8");
 child.stderr?.setEncoding("utf8");
@@ -150,7 +183,7 @@ child.stdout?.on("data", (d) => log("out", String(d).trimEnd()));
 child.stderr?.on("data", (d) => log("err", String(d).trimEnd()));
 
 child.on("message", (msg) => {
-  if (typeof msg !== "object" || msg === null) return;
+  if (shuttingDown || typeof msg !== "object" || msg === null) return;
   switch (msg.type) {
     case "starting":
       log("info", `host starting runId=${msg.runId}`);
@@ -161,6 +194,7 @@ child.on("message", (msg) => {
       }
       break;
     case "ready": {
+      if (shuttingDown) break;
       ready = true;
       let port = 0;
       try {
@@ -197,29 +231,63 @@ child.on("error", (e) => fail(`spawn DSH host 失败: ${e?.message || e}`));
 
 child.on("close", (code, signal) => {
   childExited = true;
-  try {
-    rmSync(stateFile, { force: true });
-  } catch {}
+  cleanupFiles();
   log("info", `DSH host 退出 code=${code} signal=${signal} ready=${ready}`);
-  process.exit(code && code !== 0 ? code : 1);
+  if (shuttingDown) {
+    process.exit(0);
+  }
+  // 保留子进程真实退出码（正常退出 0 不再被改成 1）
+  if (typeof code === "number") {
+    process.exit(code);
+  }
+  process.exit(signal ? 128 : 1);
 });
 
-function shutdown(sig) {
+function shutdown(sig, exitCode = 0) {
+  if (shuttingDown) return;
+  shuttingDown = true;
   log("info", `收到 ${sig}，关闭 DSH host`);
+  cleanupFiles();
+  if (!child || childExited || child.exitCode !== null || child.signalCode !== null) {
+    process.exit(exitCode);
+  }
   try {
     if (child.connected) child.send({ type: "shutdown" });
   } catch {}
-  const t = setTimeout(() => {
+  const killTimer = setTimeout(() => {
     try {
       child.kill("SIGTERM");
     } catch {}
-    setTimeout(() => {
+    const hardTimer = setTimeout(() => {
       try {
         child.kill("SIGKILL");
       } catch {}
+      cleanupFiles();
+      process.exit(exitCode);
     }, 1500);
-  }, 6000);
-  t.unref?.();
+    hardTimer.unref?.();
+  }, 3000);
+  killTimer.unref?.();
+  child.once("close", () => {
+    clearTimeout(killTimer);
+    cleanupFiles();
+    process.exit(exitCode);
+  });
 }
+
 process.on("SIGTERM", () => shutdown("SIGTERM"));
 process.on("SIGINT", () => shutdown("SIGINT"));
+process.on("SIGHUP", () => shutdown("SIGHUP"));
+// 父进程异常退出时尽力清理状态/端口文件与子进程，避免残留假 Running 状态。
+process.on("exit", () => {
+  cleanupFiles();
+  try {
+    if (child && !childExited) child.kill("SIGKILL");
+  } catch {}
+});
+process.on("uncaughtException", (e) => {
+  fail(`uncaughtException: ${e?.stack || e}`);
+});
+process.on("unhandledRejection", (e) => {
+  fail(`unhandledRejection: ${e?.stack || e}`);
+});

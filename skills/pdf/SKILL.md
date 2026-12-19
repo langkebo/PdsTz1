@@ -4,7 +4,7 @@ description: "处理 PDF 文件时用:创建、合并、拆分、填表、加密
 version: 1.0.0
 author: Anthropic (adapted by Nous Research)
 license: Proprietary. LICENSE.txt has complete terms
-platforms: [linux, macos, windows]
+platforms: [linux]
 metadata:
   hermes:
     tags: [PDF, Documents, Forms, Office, Productivity]

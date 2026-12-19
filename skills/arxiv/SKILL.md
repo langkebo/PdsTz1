@@ -4,7 +4,7 @@ description: "检索 arXiv 论文时用:按关键词、作者、分类或 ID 查
 version: 1.0.0
 author: Hermes Agent
 license: MIT
-platforms: [linux, macos, windows]
+platforms: [linux]
 metadata:
   hermes:
     tags: [Research, Arxiv, Papers, Academic, Science, API]

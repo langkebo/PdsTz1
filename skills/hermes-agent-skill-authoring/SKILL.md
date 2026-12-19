@@ -4,7 +4,7 @@ description: "编写仓库内 SKILL.md 时用:front matter 规范、结构要求
 version: 1.1.0
 author: Hermes Agent
 license: MIT
-platforms: [linux, macos, windows]
+platforms: [linux]
 metadata:
   hermes:
     tags: [skills, authoring, hermes-agent, conventions, skill-md]

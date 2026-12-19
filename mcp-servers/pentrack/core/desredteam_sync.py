@@ -170,8 +170,15 @@ def _current_password() -> str:
 
 
 def _current_token() -> str:
-    """调用时读 token: 进程环境优先, Windows 回退注册表(兼容 setx 热刷新)。"""
-    return _env("DESREDTEAM_TOKEN", "")
+    """调用时读 token: 进程环境优先, 其次同目录 .drt_config.json 的服务 token。"""
+    v = _env("DESREDTEAM_TOKEN", "")
+    if v:
+        return v
+    try:
+        with open(_peer_file(".drt_config.json"), encoding="utf-8") as f:
+            return str(json.load(f).get("token") or "")
+    except Exception:
+        return ""
 
 
 def _current_enabled() -> bool:

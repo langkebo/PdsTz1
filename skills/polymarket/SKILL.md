@@ -4,7 +4,7 @@ description: "查询 Polymarket 预测市场数据时用:市场列表、价格�
 version: 1.0.0
 author: Hermes Agent + Teknium
 tags: [polymarket, prediction-markets, market-data, trading]
-platforms: [linux, macos, windows]
+platforms: [linux]
 ---
 
 # Polymarket — Prediction Market Data

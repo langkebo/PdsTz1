@@ -4,7 +4,7 @@ description: "操作 Google Workspace 时用:gws CLI 或 Python 读写 Gmail、C
 version: 1.1.0
 author: Nous Research
 license: MIT
-platforms: [linux, macos, windows]
+platforms: [linux]
 required_credential_files:
   - path: google_token.json
     description: Google OAuth2 token (created by setup script)

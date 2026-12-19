@@ -52,12 +52,10 @@ ensure_uid() {
 # ── 链内规则（全量重建，幂等）──
 build_chain() {
   iptables -N "$CHAIN" 2>/dev/null || iptables -F "$CHAIN"
-  # 1) 池引擎端口（显式写死 127.0.0.1:19991，契约红线）
+  # 1) 只放行池引擎端口（显式 127.0.0.1:19991，契约红线）；
+  #    不再放行整个 127.0.0.0/8，避免作业访问本机 8787/43110 等内网端口。
   iptables -A "$CHAIN" -d 127.0.0.1/32 -p tcp --dport "$POOL_PORT" -j ACCEPT
-  # 2) 回环（本机其它端口也没有"出池"意义；但太宽会放开本机 8787/43110 等内网端口，
-  #    所以只放回环，不放非回环的内网/公网）
-  iptables -A "$CHAIN" -d 127.0.0.0/8 -j ACCEPT
-  # 3) 链路本地/组播（内核 ARP/ND 等不需走这条，但保留显式拒绝前先放 ARP 类）
+  # 2) 组播/ARP 类放行（内核邻居发现不走 owner 链，保留显式放行避免误伤）
   iptables -A "$CHAIN" -d 224.0.0.0/4 -j ACCEPT
   # 4) 其余一律 REJECT（不是 DROP：要在作业面拿到"网络层失败"的明确信号 ← P7）
   iptables -A "$CHAIN" -j REJECT --reject-with icmp-port-unreachable
@@ -113,15 +111,27 @@ do_verify() {
     die "FAIL 作业 uid 直连外网没被拦 (http=$out)——L3 未生效"
   fi
   # 2) 到池引擎端口必须放行（连接建立成功或引擎给业务回应都算通；超时/拒绝不算）
+  #    注意：REJECT 与「引擎未起」都会得到 curl rc=7，必须结合规则命中/监听状态判断，
+  #    不能再把 rc=7 直接当 PASS（假阳性）。
+  rule_ok=0
+  iptables -C "$CHAIN" -d 127.0.0.1/32 -p tcp --dport "$POOL_PORT" -j ACCEPT 2>/dev/null && rule_ok=1
   set +e
   out2="$(timeout 8 setpriv --reuid="$JAIL_UID" --regid="$JAIL_UID" --clear-groups \
-         curl -sS -m 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:${POOL_PORT}/ctl/status" 2>&1)"
+         curl -sS --noproxy '*' -m 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:${POOL_PORT}/ctl/status" 2>&1)"
   rc2=$?
   set -e
   if [ "$rc2" -eq 0 ]; then
-    echo "  PASS 池端口放行 (http=$out2)"
+    if [ "$rule_ok" = "1" ]; then
+      echo "  PASS 池端口放行 (http=$out2)"
+    else
+      die "FAIL 能连上池端口但放行规则缺失（规则被外部改动）"
+    fi
   elif [ "$rc2" -eq 7 ]; then
-    echo "  PASS 池端口可达（连接被拒=引擎未起，但内核放行）"
+    if [ "$rule_ok" = "1" ] && ! ss -ltn 2>/dev/null | grep -qE "[:.]${POOL_PORT}[[:space:]]"; then
+      echo "  WARN 池引擎未监听 ${POOL_PORT}（放行规则在，但无法验证内核放行；请先启动 pool-engine 再 verify）"
+    else
+      die "FAIL 池端口被拦或服务异常 (rc=7, rule=$rule_ok): $(printf '%s' "$out2" | head -1)"
+    fi
   else
     die "FAIL 池端口被拦 (rc=$rc2): $(printf '%s' "$out2" | head -1)"
   fi

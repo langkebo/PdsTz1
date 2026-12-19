@@ -39,7 +39,7 @@ roleTools 非空仍走平台工具, 不受影响。
 | 攻击链边 | project_fact_edges / fact-edges API | chain_edge | `_drt_sync_chain_edge`(2026-08-13 新增) |
 | 产物 | chat_upload_artifacts(对话上传) | 无直接写 API | 平台自带 |
 
-代码位置: `C:\app\drt\platform\mcp\pentrack\mcp_server.py` 底部 `_drt_*` 系列
+代码位置: `/root/Desktop/PdsTz/mcp\pentrack\mcp_server.py` 底部 `_drt_*` 系列
 (凭据读同目录 `.drt_config.json` {url, username, password}, token 缓存 6h)。
 
 ### 1b. 攻击链双写 (2026-08-13 新增, 0812夜班实测)
@@ -183,5 +183,5 @@ DELETE /api/projects/:id 批量删(删前先查 assets/facts 确认空)。
 - `desforhermes` skill: pentrack 开发/测试/落库 SOP(本 skill 是双写专项参考)
 - `equity-supply-pentrack`: 股权穿透/供应链落库工作流(company fact + contains 边)
 - `desredteam-dev` 坑1f(纯转发)/坑1i(资产双写)/坑1j(漏洞 MCP)/坑1k(批量落库规则)
-- 平台源码/运行目录: `C:\app\drt\platform\`(desredteam.exe --http, 监听 0.0.0.0:8080, DB=data\conversations.db; 无独立源码目录)
-- pentrack: `C:\app\drt\platform\mcp\pentrack\`(mcp_server.py + core/services.py)
+- 平台源码/运行目录: `/root/Desktop/PdsTz/`（后端 `pdstz` 默认监听 :8787/:8080，数据在 PostgreSQL `:5433`，源码即当前工作区）
+- pentrack: `/root/Desktop/PdsTz/mcp\pentrack\`(mcp_server.py + core/services.py)

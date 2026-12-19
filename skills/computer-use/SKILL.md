@@ -1,8 +1,8 @@
 ---
 name: computer-use
-description: "后台驱动用户桌面(点击、输入、滚动、拖拽)且不抢光标与焦点、不切换虚拟桌面时用;跨 macOS/Windows/Linux,当 computer_use 工具可用时加载。"
+description: "后台驱动用户桌面(点击、输入、滚动、拖拽)且不抢光标与焦点、不切换虚拟桌面时用;Kali/Linux 主用,兼容 macOS,当 computer_use 工具可用时加载。"
 version: 2.0.0
-platforms: [macos, windows, linux]
+platforms: [linux]
 metadata:
   hermes:
     tags: [computer-use, desktop, automation, gui, cross-platform]
@@ -10,7 +10,7 @@ metadata:
     related_skills: []
 ---
 
-# Computer Use (universal, any-model, cross-platform)
+# Computer Use (Kali/Linux 主用, 通用跨平台)
 
 
 ## When to Use
@@ -55,8 +55,8 @@ element AND an AX-tree index like:
 ```
 
 The role names match the host platform's accessibility framework
-(`AXButton` on macOS, `Button` on Windows UIA, `push button` on Linux
-AT-SPI) — treat them as labels, not as strict types.
+(Kali/Linux 上是 AT-SPI 的 `push button`/`entry` 等, macOS 上是
+`AXButton` 等) — treat them as labels, not as strict types.
 
 **Step 2 — Click by element index.** This is the single most important
 habit:
@@ -201,14 +201,14 @@ permission. `cua_browser_dialog` covers page JavaScript dialogs only.
 
 Use the host's idiomatic modifier:
 
-| Common action | macOS | Windows / Linux |
+| Common action | Kali/Linux | macOS |
 |---|---|---|
-| Save | `cmd+s` | `ctrl+s` |
-| New tab | `cmd+t` | `ctrl+t` |
-| Close tab / window | `cmd+w` | `ctrl+w` |
-| Copy / paste | `cmd+c` / `cmd+v` | `ctrl+c` / `ctrl+v` |
-| Address bar | `cmd+l` | `ctrl+l` |
-| App switcher | `cmd+tab` | `alt+tab` |
+| Save | `ctrl+s` | `cmd+s` |
+| New tab | `ctrl+t` | `cmd+t` |
+| Close tab / window | `ctrl+w` | `cmd+w` |
+| Copy / paste | `ctrl+c` / `ctrl+v` | `cmd+c` / `cmd+v` |
+| Address bar | `ctrl+l` | `cmd+l` |
+| App switcher | `alt+tab` | `cmd+tab` |
 
 When in doubt, capture and look for menu hints, or ask the user which
 shortcut to use.
@@ -299,10 +299,10 @@ in your conversation context.
 | Symptom | Likely cause + remedy |
 |---|---|
 | `cua-driver not installed` | Run `hermes computer-use install`, or `hermes tools` and enable Computer Use |
-| Captures consistently return empty / "no on-screen window" | On Linux: DISPLAY may not be set (X11) or you're on pure Wayland — ask the user to run `hermes computer-use doctor`. On Windows: you may be in Session 0 (SSH session) instead of the interactive desktop — see the cua-driver `WINDOWS.md` deep-dive |
+| Captures consistently return empty / "no on-screen window" | On Kali/Linux: DISPLAY/WAYLAND_DISPLAY 可能未设置, 或处于纯 Wayland、无 X11 会话 — 让用户在本机图形会话运行 `hermes computer-use doctor`, 并阅读 cua-driver 的 `LINUX.md` |
 | Element index stale ("Element N not in cache") | SOM indices are only valid until the next `capture`. Re-capture before clicking. The wrapper carries opaque `element_token`s for stale-detection; you'll see an explicit error rather than a wrong click |
 | Click had no effect | Read the structured verdict. `effect:"unverifiable"` → fresh capture/state before retry, even with an escalation hint. `effect:"suspected_noop"` or a structured refusal → climb the recommended ladder: coordinate (px), typed page route when exact, then foreground. Browser chrome/native prompts remain native. Don't conclude the app is undrivable |
-| Type text disappears into a terminal emulator | cua-driver detects terminals (Ghostty, iTerm2, Terminal.app, Windows Terminal, mintty, etc.) and routes through key-event synthesis — should "just work" on a recent cua-driver. If it doesn't, ask the user to run `hermes computer-use doctor` |
+| Type text disappears into a terminal emulator | cua-driver detects terminals (gnome-terminal, konsole, xterm, xfce4-terminal, alacritty 等) and routes through key-event synthesis — should "just work" on a recent cua-driver. If it doesn't, ask the user to run `hermes computer-use doctor` |
 | `blocked pattern in type text` | You tried to `type` a shell command matching the dangerous-pattern block list (`curl ... \| bash`, `sudo rm -rf`, etc.). Break the command up or reconsider |
 | Anything else weird | **First action: ask the user to run `hermes computer-use doctor`.** It runs the cua-driver `health_report` MCP tool and prints a structured per-check matrix. Their output tells you (and them) exactly what's wrong |
 
@@ -311,21 +311,16 @@ in your conversation context.
 - **Web automation you can do via separate headless `browser_*` tools** — those use a
   real headless Chromium and are more reliable than driving the user's
   GUI browser. Reach for `computer_use` specifically when the task
-  needs the user's actual native apps (Finder/Explorer/Files, Mail/
-  Outlook/Thunderbird, native chat clients, Figma, Logic, games,
-  anything non-web).
+  needs the user's actual native apps (Files/Thunar, Thunderbird/Evolution, 原生聊天客户端, Figma, 游戏等非 Web 应用).
 - **File edits** — use `read_file` / `write_file` / `patch`, not
   `type` into an editor window.
-- **Shell commands** — use `terminal`, not `type` into Terminal.app /
-  Windows Terminal / gnome-terminal.
+- **Shell commands** — use `terminal`, not `type` into gnome-terminal / konsole / xterm。
 
 ## Going deeper — read the cua-driver skill pack
 
 Hermes intentionally keeps THIS skill focused on the Hermes-side
 `computer_use` action vocabulary. The platform-specific deep dives
-(macOS no-foreground contract, Windows UIA + Session 0, Linux AT-SPI +
-X11/Wayland nuances, recording trajectory + video, browser-page
-interaction, etc.) live in cua-driver's skill pack — same content the
+(Linux AT-SPI + X11/Wayland 细节、接收轨迹与视频、浏览器页面交互等)。 live in cua-driver's skill pack — same content the
 cua-driver team ships and maintains for every other agent harness.
 
 To link the cua-driver skill pack into your skill space:
@@ -338,19 +333,16 @@ You'll then have access to:
 
 - `SKILL.md` — the cross-platform core (snapshot invariant, no-
   foreground contract, click dispatch, AX tree mechanics)
-- `MACOS.md` — macOS specifics (no-foreground contract, AXMenuBar
-  navigation, SkyLight click dispatch, Apple Events JS bridge)
-- `WINDOWS.md` — Windows specifics (UIA tree, UWP / ApplicationFrameHost
-  hosting, Session 0 isolation, autostart pattern for SSH)
-- `LINUX.md` — Linux specifics (AT-SPI tree, X11 / Wayland, terminal
-  emulator detection)
+- `LINUX.md` — Kali/Linux specifics (AT-SPI tree, X11 / Wayland, terminal emulator detection)
+- `MACOS.md` — macOS 可选参考 (no-foreground contract, AXMenuBar navigation)
+- `WINDOWS.md` — 历史跨平台文档, Kali/Linux 不适用, 可忽略
 - `RECORDING.md` — trajectory + video recording semantics
 - `WEB_APPS.md` — browser page interaction tips
 - `TESTS.md` — replay-by-trajectory workflow
 
 These are platform deep dives, not duplicates — when the user reports
-"on Windows the click landed on the wrong element," you read
-`WINDOWS.md` for the UIA / UWP context that explains why and what to
+"on Kali/Linux the click landed on the wrong element," you read
+`LINUX.md` for the AT-SPI / X11 / Wayland context that explains why and what to
 do differently.
 
 When `cua-driver skills install` autodetects Hermes (planned follow-up

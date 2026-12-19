@@ -285,20 +285,52 @@ func VshellURL() string {
 	return strings.TrimSpace(Load().DesShell.VshellURL)
 }
 
-// VshellUser 返回 vshell 登录用户名：env PdsTz_VSHELL_USER > config deshell.vshell_user > ""。
+// VshellUser 返回 vshell 登录用户名：
+//
+//	env PdsTz_VSHELL_USER > config deshell.vshell_user > c2-vshell/conf/setting.conf(web_username)
 func VshellUser() string {
 	if v := strings.TrimSpace(os.Getenv("PdsTz_VSHELL_USER")); v != "" {
 		return v
 	}
-	return strings.TrimSpace(Load().DesShell.VshellUser)
+	if v := strings.TrimSpace(Load().DesShell.VshellUser); v != "" {
+		return v
+	}
+	return vshellConfValue("web_username")
 }
 
-// VshellPass 返回 vshell 登录密码：env PdsTz_VSHELL_PASS > config deshell.vshell_pass > ""。
+// VshellPass 返回 vshell 登录密码：
+//
+//	env PdsTz_VSHELL_PASS > config deshell.vshell_pass > c2-vshell/conf/setting.conf(web_password)
+//
+// 密码不再写入 config.json（避免明文入库）；留空时直接读 vshell 自己的运行配置。
 func VshellPass() string {
 	if v := os.Getenv("PdsTz_VSHELL_PASS"); v != "" {
 		return v
 	}
-	return Load().DesShell.VshellPass
+	if v := strings.TrimSpace(Load().DesShell.VshellPass); v != "" {
+		return v
+	}
+	return vshellConfValue("web_password")
+}
+
+// vshellConfValue 从 <BaseDir>/c2-vshell/conf/setting.conf 读取一个 key=value。
+// 读不到文件或键时返回空串（vshell 未部署/未配置时的正常降级）。
+func vshellConfValue(key string) string {
+	b, err := os.ReadFile(filepath.Join(BaseDir(), "c2-vshell", "conf", "setting.conf"))
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(strings.TrimSuffix(line, "\r"))
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		k, v, ok := strings.Cut(line, "=")
+		if ok && strings.TrimSpace(k) == key {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
 }
 
 func parseBool(v string) bool {

@@ -4,7 +4,7 @@ description: "用自然语言指令修改已有 PDF 里的文字时用。"
 version: 1.0.0
 author: community
 license: MIT
-platforms: [linux, macos, windows]
+platforms: [linux]
 metadata:
   hermes:
     tags: [PDF, Documents, Editing, NLP, Productivity]

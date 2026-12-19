@@ -4,7 +4,7 @@ description: "管理 GitHub 仓库时用:克隆、创建、fork、远端配置�
 version: 1.1.0
 author: Hermes Agent
 license: MIT
-platforms: [linux, macos, windows]
+platforms: [linux]
 metadata:
   hermes:
     tags: [GitHub, Repositories, Git, Releases, Secrets, Configuration]

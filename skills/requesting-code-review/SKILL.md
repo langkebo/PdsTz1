@@ -4,7 +4,7 @@ description: "提交前自检时用:安全扫描、质量门禁、自动修复�
 version: 2.0.0
 author: Hermes Agent (adapted from obra/superpowers + MorAlekss)
 license: MIT
-platforms: [linux, macos, windows]
+platforms: [linux]
 metadata:
   hermes:
     tags: [code-review, security, verification, quality, pre-commit, auto-fix]

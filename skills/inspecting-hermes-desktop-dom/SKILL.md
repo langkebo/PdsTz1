@@ -4,7 +4,7 @@ description: "经 CDP 读取运行中的 Hermes 桌面端 DOM 与 CSS 时用,回
 version: 1.0.0
 author: Hermes Agent
 license: MIT
-platforms: [linux, macos, windows]
+platforms: [linux]
 metadata:
   hermes:
     tags: [desktop, electron, cdp, dom, ui-verification, self-inspection]

@@ -343,7 +343,7 @@ async function ipSegmentSearch(cidr) {
 python scripts/quake_export.py \
   --merge order_raw.json login_raw.json www_raw.json cert_raw.json \
   --target "目标名" \
-  --output "C:\Users\<用户>/Desktop/quake_report.xlsx"
+  --output "/root/Desktop/quake_report.xlsx"
 ```
 
 **合并去重规则（由 quake_export.py 自动处理）：**
@@ -380,11 +380,11 @@ JS fetch API（方式 B）          导航搜索页（方式 A）
 
 ```bash
 # 【推荐】合并多个搜索词（domain + cert）再导出
-cd C:\Users\Administrator\AppData\Local\hermes\skills\quake
+cd /root/Desktop/PdsTz/skills/quake
 python scripts/quake_export.py \
   --merge domain_raw.json cert_raw.json \
   --target "目标名" \
-  --output "C:\Users\<用户>/Desktop/quake_report.xlsx"
+  --output "/root/Desktop/quake_report.xlsx"
 
 # 单文件直接导
 python scripts/quake_export.py \
@@ -452,7 +452,7 @@ let exportData = records.map(r => ({
 
 ```bash
 # 判断 body 搜索结果是否可信
-python C:\Users\Administrator\AppData\Local\hermes\skills\infogather\scripts\infogather_quake.py check quake_records.json "目标名"
+python3 /root/Desktop/PdsTz/skills/infogather/scripts/infogather_quake.py check quake_records.json "目标名"
 # → 输出 confidence: high/medium/low + IP 数 + 标题匹配率
 ```
 

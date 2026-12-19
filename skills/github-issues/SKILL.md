@@ -4,7 +4,7 @@ description: "管理 GitHub issue 时用:创建、查看、筛选标签、分派
 version: 1.1.0
 author: Hermes Agent
 license: MIT
-platforms: [linux, macos, windows]
+platforms: [linux]
 metadata:
   hermes:
     tags: [GitHub, Issues, Project-Management, Bug-Tracking, Triage]

@@ -50,6 +50,17 @@ func (s *Server) startDSHGuard(ctx context.Context) {
 					consecutiveFail = 0
 					continue
 				}
+				// 仅当开启了自动拉起、或本进程曾拉起过且用户未主动停止时才重拉；
+				// 正在拉起中则等待，避免并发起第二个宿主。
+				s.dsh.mu.Lock()
+				starting := s.dsh.starting
+				userStopped := s.dsh.userStopped
+				managed := s.dsh.managed
+				s.dsh.mu.Unlock()
+				if starting || userStopped || (!config.DSHAutoStart() && !managed) {
+					consecutiveFail = 0
+					continue
+				}
 				// 端口不在听 → 尝试重拉（dsh.start 内部幂等，已在跑会直接返回状态）。
 				consecutiveFail++
 				log.Printf("[dsh-guard] DSH 未运行（连续 %d 次），尝试自动重拉...", consecutiveFail)

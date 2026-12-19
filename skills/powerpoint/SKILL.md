@@ -4,7 +4,7 @@ description: "处理 PPT 时用:创建、读取、编辑 .pptx 的幻灯片、�
 version: 2.0.0
 author: Anthropic (adapted by Nous Research)
 license: Proprietary. LICENSE.txt has complete terms
-platforms: [linux, macos, windows]
+platforms: [linux]
 metadata:
   hermes:
     tags: [PowerPoint, PPTX, Presentations, Office, Productivity]

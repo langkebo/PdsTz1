@@ -101,7 +101,7 @@ fact_edge(contains) = 节点全进"孤立区", 树形排版烂(<客户集团>曾
    <客户品牌> 平台 4840e3b0 是空壳勿混淆; HH 黄金标准 a04f7126
 
 **完整修复案例/详细排查文档(2026-08-13 <客户集团>, 含 SQL/转换脚本/浏览器验证全过程)**:
-`D:\app\Des\desredteam-src-20260812-0410\desredteam\tmp\workspace\projects\4840e3b0-ea57-4366-9cca-73383d7d16db\进度_<客户集团>穿透入库.md`
+`/root/Desktop/PdsTz/data/workspace/projects/<项目ID>/进度_<客户集团>穿透入库.md`
 
 ## 供应链 vs 股权穿透 区分铁律 (2026-08-13 用户拍板)
 
@@ -132,7 +132,7 @@ fact_edge(contains) = 节点全进"孤立区", 树形排版烂(<客户集团>曾
 
 **股权穿透(小蓝本)**:
 - 站点 sou.xiaolanben.com(Vue SPA, 需已登录浏览器)
-- 完整浏览器操作方法见 DesRedTeam 平台 skill: `D:\app\desredteam\desredteam\skills\xiaolanben-equity\SKILL.md`
+- 完整浏览器操作方法见 DesRedTeam 平台 skill: `/root/Desktop/PdsTz/skills/equity-supply-pentrack/SKILL.md`
   (签名预热 err002 铁律 / Phase 1-5 递归 ≥51% 控股 / 每查完一家立即存 JSON)
 - Hermes 侧浏览器操作走 chrome-hack skill(0.0 chrome 优先 + 标签页治理)
 
@@ -331,7 +331,7 @@ python pentrack.py export-xlsx [--proj 项目id/名] [--view equity|supply|all] 
   (裸字符串会解析失败触发登录遮罩, auth.js 要 JSON.parse)。
 - **⚠️ 2026-08-25 起密码/token/DB 路径已自动化, 无需手动 setx**: ① `core/drt_sync.py::_drt_request`
   遇 401 自动重登(.drt_config.json 的 username+password 换新 token 重试一次);
-  ② 平台 DB 路径走 `core/drt_platform.py` 运行进程探测(desredteam*.exe 目录 data\conversations.db,
+  ② 平台 DB 走 `core/drt_platform.py` 运行进程探测（当前实例 `pdstz` + PostgreSQL `127.0.0.1:5433` 库 `pdstz`，
   平台迁移自动跟随, 用户钦定"进程目录即 DB 位置")。两者均已实测。改代码后**必须重启 pentrack MCP 进程**才生效。
 - **pentrack 同步钩子位置**: services.py 里钩子必须在函数 `return` 之前调用 —
   asset_add 原实现把钩子放 `finally` 之后、`return` 在 try 内部 → 钩子永不执行
@@ -365,10 +365,10 @@ python pentrack.py export-xlsx [--proj 项目id/名] [--view equity|supply|all] 
   (页面 blocksLen=0)。已改为两者都认: supplychain/ + supply/ 前缀 + supplychain/infra/
   supply/asset/business 类。**落库类别约定: 系统清单 asset/<name>, 供应链 supply/<name>,
   招投标 supply/bidding_projects** — 与页面过滤器对齐, 别用 supplychain/ 前缀。
-- **改 index.html 的 ?v= 版本号后必须重启 desredteam.exe**(LoadHTMLGlob 启动时读一次,
+- **改前端静态资源版本号后必须重新构建并重启 `pdstz`**(LoadHTMLGlob 启动时读一次,
   不热刷新; JS/CSS 是 router.Static 磁盘直出不用重启)。重启后浏览器 session 失效,
   需重新登录注入 localStorage cyberstrike-auth(JSON 格式)。重启命令:
-  powershell Stop-Process desredteam → ./desredteam.exe --http (background)。
+  `bash scripts/start-linux.sh --daemon`（或 `systemctl restart pdstz`）。
 - **资产补推套路 (2026-08-11)**: DesRedTeam /api/assets/import 按 dedup_key
   (domain|port|protocol, domain 优先) 合并 — pentrack 86 条资产(host 粒度) 推过去
   只剩 35 条(域名粒度) 是**正常设计**, 不是丢数据; 系统级明细(host/URL/IP) 靠
@@ -414,5 +414,5 @@ python pentrack.py export-xlsx [--proj 项目id/名] [--view equity|supply|all] 
 
 ## 关联
 - chrome-hack(浏览器采集操作) / desforhermes(pentrack 工具与测试)
-- 平台侧完整规范: D:\app\desredteam\desredteam\skills\xiaolanben-equity\SKILL.md
-- 脚本: C:\Users\<用户>\pentrack\scripts\equity_import.py
+- 平台侧完整规范: /root/Desktop/PdsTz/skills/equity-supply-pentrack/SKILL.md
+- 脚本: /root/pentrack\scripts\equity_import.py

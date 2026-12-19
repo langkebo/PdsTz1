@@ -4,7 +4,7 @@ description: "写功能或修 bug 时用:强制 RED-GREEN-REFACTOR,先写测试�
 version: 1.1.0
 author: Hermes Agent (adapted from obra/superpowers)
 license: MIT
-platforms: [linux, macos, windows]
+platforms: [linux]
 metadata:
   hermes:
     tags: [testing, tdd, development, quality, red-green-refactor]

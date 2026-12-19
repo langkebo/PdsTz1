@@ -4,7 +4,7 @@ description: "编排 OpenAI Codex CLI 完成编码任务(改功能、开 PR)时�
 version: 1.0.1
 author: Hermes Agent
 license: MIT
-platforms: [linux, macos, windows]
+platforms: [linux]
 metadata:
   hermes:
     tags: [Coding-Agent, Codex, OpenAI, Code-Review, Refactoring]

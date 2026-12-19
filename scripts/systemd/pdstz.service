@@ -1,0 +1,20 @@
+# pdstz.service — PdsTz 后端 systemd 单元模板（Linux 交付包用）
+#
+# 默认按 /opt/pdstz 安装；如安装到其他目录，请整体替换 WorkingDirectory/ExecStart。
+# 可选环境变量放进 /etc/default/pdstz（例如 PdsTz_PG_DSN、PdsTz_PORT）。
+[Unit]
+Description=PdsTz 自主渗透测试控制台
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/pdstz
+EnvironmentFile=-/etc/default/pdstz
+ExecStart=/opt/pdstz/start-linux.sh
+Restart=on-failure
+RestartSec=3
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

@@ -4,7 +4,7 @@ description: "代码改完后做清理与简化评审时用:开 4 个并行 agen
 version: 1.1.0
 author: Hermes Agent (inspired by Claude Code /simplify)
 license: MIT
-platforms: [linux, macos, windows]
+platforms: [linux]
 metadata:
   hermes:
     tags: [code-review, cleanup, refactor, delegation, subagent, parallel, simplify]

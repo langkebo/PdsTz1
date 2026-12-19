@@ -95,6 +95,15 @@ if (process.platform === 'win32') {
     ok = false
   }
 }
+if (!ok && process.platform !== 'win32') {
+  try {
+    // Linux/macOS 用相对软链，避免复制整份随包 pnpm
+    fs.symlinkSync(path.relative(path.dirname(linkPath), srcDir), linkPath, 'dir')
+    ok = true
+  } catch {
+    ok = false
+  }
+}
 if (!ok) {
   try {
     fs.cpSync(srcDir, linkPath, { recursive: true })

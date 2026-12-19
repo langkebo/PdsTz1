@@ -4,7 +4,7 @@ description: "操作 Airtable 时用:REST API 的 records 增删改查、过滤�
 version: 1.1.0
 author: community
 license: MIT
-platforms: [linux, macos, windows]
+platforms: [linux]
 prerequisites:
   env_vars: [AIRTABLE_API_KEY]
   commands: [curl]

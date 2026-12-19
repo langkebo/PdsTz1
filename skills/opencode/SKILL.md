@@ -4,7 +4,7 @@ description: "编排 OpenCode CLI 完成编码任务与 PR 评审时用:二进�
 version: 1.2.0
 author: Hermes Agent
 license: MIT
-platforms: [linux, macos, windows]
+platforms: [linux]
 metadata:
   hermes:
     tags: [Coding-Agent, OpenCode, Autonomous, Refactoring, Code-Review]

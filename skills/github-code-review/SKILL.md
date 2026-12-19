@@ -4,7 +4,7 @@ description: "做 GitHub 代码评审时用:看本地改动与 PR diff、发 inl
 version: 1.1.0
 author: Hermes Agent
 license: MIT
-platforms: [linux, macos, windows]
+platforms: [linux]
 metadata:
   hermes:
     tags: [GitHub, Code-Review, Pull-Requests, Git, Quality]

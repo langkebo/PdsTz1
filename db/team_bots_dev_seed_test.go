@@ -1,6 +1,9 @@
 package db
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // TestTeamDevBotSeedsShape 验证 3 个二开 Bot 种子定义齐全、key 正确（离线可跑，不依赖 PG）。
 func TestTeamDevBotSeedsShape(t *testing.T) {
@@ -25,6 +28,17 @@ func TestTeamDevBotSeedsShape(t *testing.T) {
 		}
 		if b.Desc == "" {
 			t.Fatalf("%s has empty description", b.Key)
+		}
+		// Kali/Linux 适配：提示词应包含 Linux 环境说明，且不能残留 Windows 专属执行链标记
+		for _, need := range []string{"Kali", "Linux"} {
+			if !strings.Contains(b.Prompt, need) {
+				t.Fatalf("%s prompt missing Linux/Kali marker %q", b.Key, need)
+			}
+		}
+		for _, bad := range []string{"pdstz.exe", "PdsTzTeam.exe", "go.exe", "start-all.bat", "D:/PdsTz"} {
+			if strings.Contains(b.Prompt, bad) {
+				t.Fatalf("%s prompt still contains Windows-only marker %q", b.Key, bad)
+			}
 		}
 	}
 }

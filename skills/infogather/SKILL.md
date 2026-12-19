@@ -24,7 +24,7 @@ Step0: 输入目标名称
   ├─ Mode8: Quake 360 测绘 API
   ├─ Mode9: DNS 子域名验证与可达性确认
   ├─ Mode10: 供应链/供应商发散搜索
-  ├─ Mode11: DNS 暴力枚举子域名（🔥 无需API Key，纯PowerShell遍历常见前缀）
+  ├─ Mode11: DNS 暴力枚举子域名（🔥 无需API Key，dig/getent 遍历常见前缀）
   ├─ Mode12: 下级单位攻击面收集（🔥 子公司/分公司专项）
   └─ Mode13: OneForAll/Subfinder 异步子域名扫描 🚀（异步启动，不阻塞，结果通过Hook回调）
 ```
@@ -226,11 +226,11 @@ WebFetch(url="https://crt.sh/?q=%25.<domain>%25&output=json", prompt="列出所�
 
 ### 3.3 DNS 基础解析
 
-```powershell
-# 通过 PowerShell 做基础 DNS 解析
-nslookup <domain>  # A 记录
-nslookup -type=mx <domain>  # MX 记录 → 可能暴露自建邮箱真实 IP
-nslookup -type=ns <domain>  # NS 记录
+```bash
+# Kali/Linux 基础 DNS 解析（dig 随 dnsutils 安装，未装可 apt install dnsutils）
+dig +short <domain> A            # A 记录
+dig +short <domain> MX           # MX 记录 → 可能暴露自建邮箱真实 IP
+dig +short <domain> NS           # NS 记录
 ```
 
 ---
@@ -357,19 +357,19 @@ WebFetch(url="https://meow.tg/", prompt="搜索 <公司名> 相关频道或消�
 **🔑 首选：Sourcegraph 流式 API（2026-08-05 突破，无需 token）**
 
 > grep.app 429 限流 / GitHub code search 需 token / WebFetch 被 claude.ai 域名验证拦截。
-> **Sourcegraph `search/stream` 流式 API 无需认证，PowerShell/Python 直连可用**。
+> **Sourcegraph `search/stream` 流式 API 无需认证，Kali 下用 Python/curl 直连可用**。
 
-```powershell
+```bash
 # 单关键词搜索
-python C:\Users\Administrator\AppData\Local\hermes\skills\infogather\scripts\sg_code_search.py "<客户品牌>"
-python C:\Users\Administrator\AppData\Local\hermes\skills\infogather\scripts\sg_code_search.py "spscm.<客户品牌>" --pattern "fork:yes"
+python3 /root/Desktop/PdsTz/skills/infogather/scripts/sg_code_search.py "<客户品牌>"
+python3 /root/Desktop/PdsTz/skills/infogather/scripts/sg_code_search.py "spscm.<客户品牌>" --pattern "fork:yes"
 
 # 批量搜索（文件每行一个关键词，自动逐词跑+汇总）
 # 推荐流程：把所有专有标识(域名/邮箱/系统名)写进 words.txt → 批量跑 → 结果落地
-python C:\Users\Administrator\AppData\Local\hermes\skills\infogather\scripts\sg_code_search.py --list words.txt --output results.txt
+python3 /root/Desktop/PdsTz/skills/infogather/scripts/sg_code_search.py --list words.txt --output results.txt
 
-# 或 PowerShell 直连
-Invoke-WebRequest -Uri "https://sourcegraph.com/search/stream?q=<关键词>&v=V3" -Headers @{"Accept"="text/event-stream"}
+# 或 curl 直连 stream API
+curl -sN -H 'Accept: text/event-stream' "https://sourcegraph.com/search/stream?q=<关键词>&v=V3"
 # 解析响应中 "repository":"github.com/..." 和 "line":"..." 字段
 ```
 
@@ -386,7 +386,7 @@ WebSearch(query="site:gitee.com \"<domain>\" OR \"<公司名>\" password OR conf
 
 # 2. 其他代码搜索（注意限流/拦截）
 WebSearch(query="site:grep.app \"<domain>\"")     # grep.app 429 时等重试
-# searchcode/sourcegraph WebFetch 可能被域名验证拦截 → 用 PowerShell 直连 API
+# searchcode/sourcegraph WebFetch 可能被域名验证拦截 → 用 curl/Python 直连 API
 
 # 3. 泄露数据库/文库
 WebSearch(query="<domain> 源码 OR 泄露 OR dump OR 备份 site:github.com OR site:gitee.com")
@@ -484,19 +484,18 @@ IP → 域名 → WHOIS注册人/邮箱/电话
 
 ### 6.1 域名解析查询
 
-```powershell
-# PowerShell 批量解析
-$domains = @("www.<domain>", "mail.<domain>", "api.<domain>", "admin.<domain>", "test.<domain>")
-foreach ($d in $domains) {
-    try { $ip = [System.Net.Dns]::GetHostAddresses($d) | Select-Object -First 1; Write-Output "$d -> $($ip.IPAddressToString)" }
-    catch { Write-Output "$d -> 解析失败" }
-}
+```bash
+# Kali/Linux 批量解析
+for d in www.<domain> mail.<domain> api.<domain> admin.<domain> test.<domain>; do
+  ip=$(dig +short "$d" A | head -1)
+  echo "$d -> ${ip:-解析失败}"
+done
 ```
 
 ### 6.2 CDN 检测
 
-```powershell
-# 多地 Ping 查询
+```bash
+# 多地 ping / 多地点探测
 # 境外请求 → 多个 IP = CDN，单个固定 IP = 真实服务器
 ```
 
@@ -691,7 +690,7 @@ Phase 7: 招标反哺搜索 🔥
 Phase 8: DNS 暴力枚举（Mode 11）
   ├─ 常见前缀字典（auth/sso/git/api/vpn/oa/elink/uat/...）
   ├─ 子公司域名模式猜测（拼音缩写+fd/sdz/power/solar）
-  ├─ PowerShell 批量 nslookup
+  ├─ dig/getent 批量解析
   └─ IP段聚类分析判断系统重要性
 
 Phase 9: 下级单位攻击面（Mode 12）
@@ -703,7 +702,7 @@ Phase 9: 下级单位攻击面（Mode 12）
 
 Phase 10: OneForAll/Subfinder 异步扫描（Mode 13）🚀
   ├─ 用户确认后启动
-  ├─ Start-Process 开新窗口 → 不阻塞
+  ├─ nohup ... & 后台运行 → 不阻塞
   ├─ 继续执行 Phase 1-9（不等待扫描完成）
   └─ Hook 回调：扫描完成后解析 CSV 结果并整合到 xlsx
 ```
@@ -713,11 +712,11 @@ Phase 10: OneForAll/Subfinder 异步扫描（Mode 13）🚀
 
 ## Mode 11: DNS 暴力枚举子域名 🔥
 
-> **2026-07-14 新增。** 这是本次<客户公司>实战产出的核心打法。通过 PowerShell 批量 DNS 解析常见子域名前缀，配合主域名的主IP段，可以在短时间内发现大量真实可达的子域名系统。
+> **2026-07-14 新增。** 这是本次<客户公司>实战产出的核心打法。通过 Kali/Linux 下 `dig`/`getent`/Python 批量 DNS 解析常见子域名前缀，配合主域名的主IP段，可以在短时间内发现大量真实可达的子域名系统。
 
 ### 11.1 核心原理
 
-多数企业的 DNS 枚举工具（如 subfinder/OneForAll）需要 API Key，但直接用 PowerShell `[System.Net.Dns]::GetHostAddresses()` 遍历常见前缀即可发现大多数子域名：
+多数企业的 DNS 枚举工具（如 subfinder/OneForAll）需要 API Key，但直接用 Kali/Linux 自带 `getent hosts` 或 `dig +short` 遍历常见前缀即可发现大多数子域名：
 
 ```
 <集团>实战结果：60个常见前缀枚举 → 发现19个有效子域名（31.7%命中率）
@@ -727,47 +726,137 @@ Phase 10: OneForAll/Subfinder 异步扫描（Mode 13）🚀
 
 ### 11.2 通用子域名前缀字典（🔥 必跑）
 
-```powershell
-$domains = @(
-    # 认证/入口
-    'sso','login','signin','passport','auth','cas','id','uc','elink',
-    # 门户
-    'portal','my','home','www','mail','webmail',
-    # 办公
-    'oa','office','work','workflow','bpm','form','report',
-    # 业务系统
-    'erp','crm','scm','pms','tms','wms','hrm','hr','ehr','fin','pay','billing',
-    # 开发/运维
-    'git','gitlab','jenkins','jira','confluence','wiki','doc','help','support',
-    # API/服务
-    'api','open','developer','console','dashboard','admin','manage','backend',
-    # 测试
-    'test','uat','dev','stage','pre','preprod','demo','sandbox',
-    # 安全
-    'vpn','safe','sec','waf','fw','monitor','zabbix','nagios',
-    # 存储
-    'nas','backup','storage','file','upload','download',
-    # 基础架构
-    'cloud','k8s','docker','rancher','harbor','nexus','elk','kibana','grafana',
-    # 通信
-    'im','chat','meeting','video','voip',
-    # 其他
-    'm','mobile','app','h5','weixin','wechat','miniapp',
-    # 业务
-    'order','trade','shop','store','product','item','logistics','supplier','vendor',
-    # 数据
-    'data','bi','etl','sync','db','mysql','redis','mq','kafka',
-    # <集团>特有
-    'ny','dsj','tsp','nc','ncc','yonyou','u8','kingdee'
-)
-# 批处理模板：
-foreach ($d in $domains) {
-    $fqdn = "$d.<主域名>"
-    try {
-        $ips = [System.Net.Dns]::GetHostAddresses($fqdn) | Select-Object -First 1
-        Write-Output "$fqdn -> $($ips.IPAddressToString) (OK)"
-    } catch { }
-}
+```bash
+# Kali/Linux 通用子域名前缀字典（每行一个前缀写入 domains.txt）
+cat > domains.txt <<'EOF'
+sso
+login
+signin
+passport
+auth
+cas
+id
+uc
+elink
+portal
+my
+home
+www
+mail
+webmail
+oa
+office
+work
+workflow
+bpm
+form
+report
+erp
+crm
+scm
+pms
+tms
+wms
+hrm
+hr
+ehr
+fin
+pay
+billing
+git
+gitlab
+jenkins
+jira
+confluence
+wiki
+doc
+help
+support
+api
+open
+developer
+console
+dashboard
+admin
+manage
+backend
+test
+uat
+dev
+stage
+pre
+preprod
+demo
+sandbox
+vpn
+safe
+sec
+waf
+fw
+monitor
+zabbix
+nagios
+nas
+backup
+storage
+file
+upload
+download
+cloud
+k8s
+docker
+rancher
+harbor
+nexus
+elk
+kibana
+grafana
+im
+chat
+meeting
+video
+voip
+m
+mobile
+app
+h5
+weixin
+wechat
+miniapp
+order
+trade
+shop
+store
+product
+item
+logistics
+supplier
+vendor
+data
+bi
+etl
+sync
+db
+mysql
+redis
+mq
+kafka
+ny
+dsj
+tsp
+nc
+ncc
+yonyou
+u8
+kingdee
+EOF
+
+# 批处理：逐个解析（getent 失败返回非零，dig 更快）
+while read -r d; do
+  fqdn="$d.<主域名>"
+  ip=$(dig +short "$fqdn" A | head -1)
+  [ -n "$ip" ] && echo "$fqdn -> $ip (OK)"
+done < domains.txt
 ```
 
 ### 11.3 下级单位域名模式猜测（🔥 实战经验）
@@ -783,20 +872,16 @@ foreach ($d in $domains) {
 | 品牌+solar | <客户域名> | <集团>+solar |
 | 品牌+h hp v | <客户域名> | xa(西安)+hh(黄河)+pv |
 
-```powershell
+```bash
 # 尝试拼音缩写 + 常见后缀
 # 后缀: fd(发电), sdz(水电站), power, solar, silicon, pv, energy, electric
-$baseNames = @('lyx','lxw','ljx','gbx','jsx','bd','yq')  # 水电站拼音缩写
-$suffixes = @('fd.com','sdz.com','power.com','energy.com')
-foreach ($b in $baseNames) {
-    foreach ($s in $suffixes) {
-        $d = "$b$s"
-        try {
-            $ips = [System.Net.Dns]::GetHostAddresses($d) | Select-Object -First 1
-            Write-Output "$d -> $($ips.IPAddressToString) (OK)"
-        } catch { }
-    }
-}
+for b in lyx lxw ljx gbx jsx bd yq; do
+  for s in fd.com sdz.com power.com energy.com; do
+    d="$b$s"
+    ip=$(dig +short "$d" A | head -1)
+    [ -n "$ip" ] && echo "$d -> $ip (OK)"
+  done
+done
 ```
 
 ### 11.4 DNS 解析后的验证铁律
@@ -816,10 +901,10 @@ foreach ($b in $baseNames) {
 
 对枚举到的所有IP做聚类：
 
-```powershell
+```bash
 # 统计哪些IP段出现最多
 # 相同段=同一数据中心=可能同一管理员
-$allIps | Group-Object { $_.Split('.')[0..2] -join '.' } | Sort Count -Descending
+awk -F. '{print $1"."$2"."$3".0/24"}' all_ips.txt | sort | uniq -c | sort -rn
 ```
 
 **实战判断标准：**
@@ -861,7 +946,7 @@ WebSearch(query="<下级单位简称> 系统 OR 平台 OR 登录 OR 管理")
 WebSearch(query="<下级单位全称> 招标 OR 系统改造 OR 信息化")
 
 # 4. DNS爆破（用简称+常见后缀）
-# PowerShell 执行
+# Bash/Python 执行批量 DNS 解析
 
 # 5. 搜公开联系方式 → 反查其他系统
 WebSearch(query="<下级单位电话前缀> 系统 OR 管理")
@@ -1021,7 +1106,7 @@ Step 3: 喂脚本
 
 **实战命令：**
 ```bash
-cd C:\Users\Administrator\AppData\Local\hermes\skills\infogather
+cd /root/Desktop/PdsTz/skills/infogather
 python scripts/infogather_report.py \
   --target "<客户品牌>/辽宁北软" \
   --input data.json \
@@ -1235,7 +1320,7 @@ Phase 4: 输出
 ```
 域名列表（从Quake/crt.sh等获取）
     ↓
-Step 1: DNS 批量解析（PowerShell）→ 确认域名真实存在
+Step 1: DNS 批量解析（dig/getent）→ 确认域名真实存在
     ↓
 Step 2: Chrome MCP 逐个导航 → 确认HTTP可达性和页面类型
     ↓
@@ -1244,19 +1329,12 @@ Step 3: 记录结果到资产表 → 分级标注（公开/内网/测试环境/4
 
 ### 9.2 DNS 批量解析脚本
 
-```powershell
-# PowerShell 批量 DNS 解析
-[Console]::OutputEncoding = [Text.Encoding]::UTF8
-$domains = @('<客户域名>', 'sso.e<客户域名>', '<客户域名>')
-foreach ($d in $domains) {
-    try {
-        $ips = [System.Net.Dns]::GetHostAddresses($d) | Select-Object -First 2
-        $ipStr = ($ips.IPAddressToString) -join ', '
-        Write-Output "$d -> $ipStr (OK)"
-    } catch {
-        Write-Output "$d -> 解析失败"
-    }
-}
+```bash
+# Kali/Linux 批量 DNS 解析（必要时用 python3 + socket 做多 A 记录）
+for d in '<客户域名>' 'sso.e<客户域名>' '<客户域名>'; do
+  ips=$(dig +short "$d" A | head -2 | paste -sd, -)
+  echo "$d -> ${ips:-解析失败}"
+done
 ```
 
 ### 9.3 Chrome MCP 域名验证脚本
@@ -1428,8 +1506,8 @@ Step 5: 搜招标公告找更多供应商
 
 | 工具 | 路径 | 特点 |
 |------|------|------|
-| **OneForAll** | `C:\Users\<用户>\Desktop\SubDomain\` | 全量收集（30+数据源+爆破），较慢但全 |
-| **Subfinder** | `C:\Users\<用户>\Desktop\SubDomain\Subfinder\` | 快速API收集，较快但浅 |
+| **OneForAll** | `/root/Desktop/SubDomain\` | 全量收集（30+数据源+爆破），较慢但全 |
+| **Subfinder** | `/root/Desktop/SubDomain\Subfinder\` | 快速API收集，较快但浅 |
 
 ### 13.2 启动前确认
 
@@ -1446,38 +1524,39 @@ Step 5: 搜招标公告找更多供应商
 
 ### 13.3 异步启动（非阻塞方式）
 
-```powershell
+```bash
 # ⭐ OneForAll 异步启动（推荐 — 全量收集）
 # 先把目标域名写进 domain.txt
-Set-Content -Path "C:\Users\<用户>\Desktop\SubDomain\domain.txt" -Value "<domain>" -Encoding utf8
+mkdir -p /root/Desktop/SubDomain
+printf '%s
+' "<domain>" > /root/Desktop/SubDomain/domain.txt
 
-# 开新窗口执行，不阻塞当前会话
-Start-Process powershell.exe -ArgumentList "-NoExit", "-Command",
-    "cd 'C:\Users\<用户>\Desktop\SubDomain'; python oneforall.py --targets domain.txt run"
-    -WindowStyle Normal
+# 后台执行，不阻塞当前会话
+cd /root/Desktop/SubDomain
+nohup python3 oneforall.py --targets domain.txt run > oneforall.log 2>&1 &
 
 # ⭐ Subfinder 异步启动（快速 — 备选）
-# 写入domain.txt（同上）
-Start-Process powershell.exe -ArgumentList "-NoExit", "-Command",
-    "cd 'C:\Users\<用户>\Desktop\SubDomain\Subfinder'; .\subfinder.exe -dL 'C:\Users\<用户>\Desktop\SubDomain\domain.txt' -o 'subfinder_res.txt'"
-    -WindowStyle Normal
+printf '%s
+' "<domain>" > /root/Desktop/SubDomain/domain.txt
+cd /root/Desktop/SubDomain/Subfinder
+nohup ./subfinder -dL /root/Desktop/SubDomain/domain.txt -o subfinder_res.txt > subfinder.log 2>&1 &
 ```
 
 ### 13.4 结果产出位置
 
-```powershell
+```text
 # OneForAll 产出
 # ─── CSV结果（主产出，含IP/标题/CDN信息）───
-#   C:\Users\<用户>\Desktop\SubDomain\all_subdomain_result_*.csv
-#   C:\Users\<用户>\Desktop\SubDomain\all_subdomain_result_*.txt
+#   /root/Desktop/SubDomain/all_subdomain_result_*.csv
+#   /root/Desktop/SubDomain/all_subdomain_result_*.txt
 # ─── SQLite数据库（全部结构化数据）───
-#   C:\Users\<用户>\Desktop\SubDomain\result.sqlite3
+#   /root/Desktop/SubDomain/result.sqlite3
 # ─── massdns日志 ───
-#   C:\Users\<用户>\Desktop\SubDomain\massdns.log
+#   /root/Desktop/SubDomain/massdns.log
 
 # Subfinder 产出
-#   C:\Users\<用户>\Desktop\SubDomain\Subfinder\subfinder_res.txt
-#   或 C:\Users\<用户>\Desktop\SubDomain\Subfinder\<MMDD>\subfinder_res_<MMDD>_<N>.txt
+#   /root/Desktop/SubDomain/Subfinder/subfinder_res.txt
+#   或 /root/Desktop/SubDomain/Subfinder/<MMDD>/subfinder_res_<MMDD>_<N>.txt
 ```
 
 ### 13.5 Hook 回调：结果接入管线 🔥
@@ -1486,58 +1565,48 @@ OneForAll/Subfinder 异步启动后，**不等待**，继续执行其他 Mode。
 
 当需要接入扫描结果时，通过 Agent 或手动读取结果文件：
 
-```powershell
+```bash
 # ⭐ CSV 解析（OneForAll CSV → 可用的资产数据）
 # CSV列: subdomain, ip, port, title, cdn, ...
-$csvPath = Get-ChildItem "C:\Users\<用户>\Desktop\SubDomain\all_subdomain_result_*.csv" |
-    Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty FullName
-
-if ($csvPath -and (Test-Path $csvPath)) {
-    Import-Csv $csvPath | ForEach-Object {
-        [PSCustomObject]@{
-            domain   = $_.subdomain
-            ip       = $_.ip
-            port     = $_.port
-            title    = $_.title
-            cdn      = $_.cdn
-            status   = $_.status
-        }
-    }
-}
+csv_path=$(ls -t /root/Desktop/SubDomain/all_subdomain_result_*.csv 2>/dev/null | head -1)
+[ -n "$csv_path" ] && python3 - "$csv_path" <<'PYEOF2'
+import csv, sys
+with open(sys.argv[1], newline='', encoding='utf-8') as f:
+    for r in csv.DictReader(f):
+        print(r.get('subdomain',''), r.get('ip',''), r.get('port',''), r.get('title',''), r.get('cdn',''), r.get('status',''))
+PYEOF2
 
 # ⭐ Subfinder 结果解析（纯域名列表）
-$subfinderPath = Get-ChildItem "C:\Users\<用户>\Desktop\SubDomain\Subfinder\subfinder_res*.txt" |
-    Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty FullName
-
-if ($subfinderPath -and (Test-Path $subfinderPath)) {
-    Get-Content $subfinderPath | Where-Object { $_ -match '\.' }
-}
+subfinder_path=$(ls -t /root/Desktop/SubDomain/Subfinder/subfinder_res*.txt 2>/dev/null | head -1)
+[ -n "$subfinder_path" ] && grep '\.' "$subfinder_path"
 ```
 
 ### ⭐ 13.6 Subfinder 结果合并到 A+B 线（强制步骤）
 
 Subfinder 产出的是**纯域名**，必须合并到 A线 TS/SPRAY/EHole 和 B线 desapi：
 
-```powershell
-$sub = Get-Content "$env:USERPROFILE\Desktop\SubDomain\Subfinder\subfinder_res.txt"
+```bash
+sub=/root/Desktop/SubDomain/Subfinder/subfinder_res.txt
+a_ip=/root/Desktop/Des_ehole/ts/ip.txt
+a_url=/root/Desktop/Des_ehole/url.txt
+b_url=/root/Desktop/desapi-v3/url.txt
+mkdir -p "$(dirname "$a_ip")" "$(dirname "$b_url")"
+touch "$a_ip" "$a_url" "$b_url"
 
 # A线 ip.txt — 纯域名（TS 直接吃域名）
-$existing = Get-Content "$env:USERPROFILE\Desktop\Des_ehole\ts\ip.txt" -ErrorAction SilentlyContinue
-$sub | Where-Object { $_ -notin $existing } | Add-Content "$env:USERPROFILE\Desktop\Des_ehole\ts\ip.txt"
+sort -u "$sub" | grep -vxFf "$a_ip" >> "$a_ip" || true
 
 # A线 url.txt — 转 http/https URL（SPRAY+EHole 吃完整 URL）
-$existing_url = Get-Content "$env:USERPROFILE\Desktop\Des_ehole\url.txt" -ErrorAction SilentlyContinue
-$sub | Where-Object { $_ -notin ($existing_url -replace 'https?://','') } | ForEach-Object {
-    "http://$_`nhttps://$_"
-} | Add-Content "$env:USERPROFILE\Desktop\Des_ehole\url.txt"
+awk '{print "http://"$0; print "https://"$0}' "$sub" | sort -u > /tmp/sub_urls.txt
+sed -E 's#^https?://##' "$a_url" | sort -u > /tmp/a_hosts.txt
+grep -vxFf /tmp/a_hosts.txt /tmp/sub_urls.txt >> "$a_url" || true
 
 # B线 url.txt — 转 https URL（desapi 吃完整 URL）
-$existing_b = Get-Content "$env:USERPROFILE\Desktop\desapi-v3\url.txt" -ErrorAction SilentlyContinue
-$sub | Where-Object { $_ -notin ($existing_b -replace 'https?://','') } | ForEach-Object {
-    "https://$_"
-} | Add-Content "$env:USERPROFILE\Desktop\desapi-v3\url.txt"
+awk '{print "https://"$0}' "$sub" | sort -u > /tmp/sub_https.txt
+sed -E 's#^https?://##' "$b_url" | sort -u > /tmp/b_hosts.txt
+grep -vxFf /tmp/b_hosts.txt /tmp/sub_https.txt >> "$b_url" || true
 
-Write-Host "[Subfinder] 域名已合并到 A线 ip.txt/url.txt + B线 url.txt"
+echo "[Subfinder] 域名已合并到 A线 ip.txt/url.txt + B线 url.txt"
 ```
 
 **合并时机：** Subfinder 异步跑完后，Cron 检查到 subfinder_res.txt 有更新 → 立即执行合并 → 推进管线。
@@ -1587,11 +1656,11 @@ def parse_oneforall_csv(csv_path):
 
 ```
 Step 1: 用户确认要启动异步扫描
-Step 2: 写 domain.txt → Start-Process 新窗口启动 OneForAll
+Step 2: 写 domain.txt → nohup 后台启动 OneForAll
 Step 3: 继续执行 Mode 2-12 的其他收集工作（不等待）
 Step 4: 其他收集完成后，检查结果文件是否已存在：
   ├─ ✅ 已存在 → 解析并整合到 xlsx
-  └─ ❌ 未完成 → 告诉用户"扫描仍在后台运行，结果文件在: C:\Users\<用户>\Desktop\SubDomain\"
+  └─ ❌ 未完成 → 告诉用户"扫描仍在后台运行，结果文件在: /root/Desktop/SubDomain/"
 Step 5: 如果有新发现的域名 → 回到 Mode 3/4/6 对新域名做验证
 ```
 
@@ -1613,11 +1682,11 @@ Step 5: 如果有新发现的域名 → 回到 Mode 3/4/6 对新域名做验证
 | WebSearch | ✅ Bing 搜索 |
 | WebFetch | ✅ 网页内容抓取 |
 | Chrome MCP | ⚠️ 需配置（chrome_navigate等）|
-| PowerShell nslookup | ✅ 基础 DNS 解析 |
+| dig / getent (Bash) | ✅ 基础 DNS 解析 |
 | curl (Bash) | ✅ 下载 favicon |
-| certutil (cmd) | ✅ 计算 MD5 |
+| md5sum / sha256sum (Bash) | ✅ 计算哈希 |
 | **infogather_report.py** | ✅ **本 skill 配套脚本** |
-| **infogather_dns.ps1** | ✅ **本 skill 配套脚本** |
+| **dig/getent 批处理（Mode 11 Bash）** | ✅ 基础 DNS 批量解析 |
 
 **不可用的（需用户自行操作）：**
 - ❌ OneForAll（需要 Python 环境 + API Key）
@@ -1680,8 +1749,8 @@ infogather/
 ├── scripts/
 │   ├── infogather_report.py          ← xlsx 报告生成器
 │   ├── infogather_quake.py           ← Quake 数据质检 + 格式转换
-│   ├── infogather_dns.ps1            ← 批量 DNS 解析
-│   ├── domain-icp-scan.ps1           ← 域名 ICP 备案批量扫描
+│   ├── infogather_dns.ps1            ← 历史归档（Kali 用 dig/getent，见 Mode 11）
+│   ├── domain-icp-scan.ps1           ← 历史归档（Kali 用 curl，见 Mode 16）
 │   ├── sg_code_search.py             ← 源码泄露搜索
 │   ├── supply_chain_collect.py       ← 供应链收集(FOFA)
 │   └── build_supply_report_full.py   ← 六维度总表(一次性硬编码脚本)
@@ -1698,12 +1767,12 @@ infogather/
 
 ```bash
 # 生成 xlsx 报告（带多 sheet）
-python.exe C:\Users\Administrator\AppData\Local\hermes\skills\infogather\scripts\infogather_report.py \
+python3 /root/Desktop/PdsTz/skills/infogather/scripts/infogather_report.py \
   --target "目标名称" \
-  --output "C:\Users\<用户>\Desktop\infogather_结果.xlsx"
+  --output "/root/Desktop/infogather_结果.xlsx"
 
 # 从 JSON 文件导入已有数据
-python.exe C:\Users\Administrator\AppData\Local\hermes\skills\infogather\scripts\infogather_report.py \
+python3 /root/Desktop/PdsTz/skills/infogather/scripts/infogather_report.py \
   --target "目标名称" \
   --input data.json \
   --output report.xlsx
@@ -1775,14 +1844,25 @@ python scripts/infogather_quake.py to-report data.json "<客户品牌>" /dev/std
   python scripts/infogather_report.py --target "<客户品牌>" --input /dev/stdin --output report.xlsx
 ```
 
-### infogather_dns.ps1 — 批量 DNS 解析
+### DNS 批量解析 — 原 infogather_dns.ps1 已归档 (Kali 用 dig/getent)
 
-```powershell
-# 从文件读取域名列表，批量解析 IP
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Users\Administrator\AppData\Local\hermes\skills\infogather\scripts\infogather_dns.ps1" -InputFile domains.txt -OutputFile dns_results.csv
+```bash
+# Kali/Linux 不默认带 PowerShell。历史脚本 infogather_dns.ps1 仅作参考，
+# 直接用 dig 批量解析并输出 CSV：
+while read -r d; do
+  [ -z "$d" ] && continue
+  ips=$(dig +short "$d" A | paste -sd';' -)
+  printf '%s,%s
+' "$d" "${ips:-FAIL}"
+done < domains.txt > dns_results.csv
 
 # 直接传参
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Users\Administrator\AppData\Local\hermes\skills\infogather\scripts\infogather_dns.ps1" -Domains "<客户域名>,<客户域名>,<客户域名>"
+printf '%s
+' "<客户域名>" "<客户域名>" "<客户域名>" | while read -r d; do
+  ips=$(dig +short "$d" A | paste -sd';' -)
+  printf '%s,%s
+' "$d" "${ips:-FAIL}"
+done > dns_results.csv
 ```
 
 ---
@@ -1911,19 +1991,13 @@ re_address = r"地址[：:]?([^\n]+)"
 
 **前置：** `fofa-api` skill 已配置日卡 Key，200次/日配额有限。
 
-```powershell
+```bash
 # 设置环境变量（一次会话一次）
-$env:FOFA_API_KEY = "<YOUR_FOFA_API_KEY>"
-$env:FOFA_ROUTE = "3"
+export FOFA_API_KEY="<YOUR_FOFA_API_KEY>"
+export FOFA_ROUTE="3"
 
 # 验证剩余配额
-python "C:\Users\Administrator\AppData\Local\hermes\skills\fofa-api\scripts\fofa.py" validate
-
-# 核心搜索：domain搜子域名（推荐size=50，兼顾覆盖和配额）
-python fofa_api.py search 'domain="<客户域名>"' ip,port,host,title,server,icp --size 50
-
-# 过滤有意义的title（排除状态码页面）
-python fofa_api.py search 'domain="<客户域名>" && title!="-" && title!="301" && title!="403" && title!="404" && title!="502"' ip,port,host,title --size 50
+python3 "/root/Desktop/PdsTz/skills/fofa-api/scripts/fofa.py" validate
 ```
 
 **<客户品牌>实战三个最佳查询：**
@@ -2001,14 +2075,14 @@ DNS历史记录 → HackerTarget的dnslookup接口
 
 ### 15.5 Subfinder 操作手册（本地工具，零成本）
 
-**路径：** `C:\Users\<用户>\Desktop\SubDomain\Subfinder\subfinder.exe`
+**路径：** `/root/Desktop/SubDomain/Subfinder/subfinder`（Kali 可直接安装/编译 subfinder）
 
-```powershell
+```bash
 # 单域名扫描
-.\subfinder.exe -d <客户域名> -o output.txt
+./subfinder -d <客户域名> -o output.txt
 
 # 批量扫描
-.\subfinder.exe -dL domain.txt -o subfinder_res.txt
+./subfinder -dL domain.txt -o subfinder_res.txt
 ```
 
 **<客户品牌>实战：** `output_demo.txt`已有25个子域名，其中7个是Quake/HackerTarget没发现的
@@ -2134,163 +2208,19 @@ Hunter: 2次导航查询（积分不限）
 
 ### 16.1 快速使用
 
-```powershell
-# 内置默认域名（<客户集团>系）
-pwsh -File C:\Users\Administrator\AppData\Local\hermes\skills\infogather\scripts\domain-icp-scan.ps1
-
-# 指定域名（逗号分隔）
-pwsh -File C:\Users\Administrator\AppData\Local\hermes\skills\infogather\scripts\domain-icp-scan.ps1 -Domains "<客户域名>,<客户域名>"
+```bash
+# Kali/Linux 默认无 pwsh。历史 .ps1 仅留档；直接用 curl + grep 抓首页备案号：
+for d in "<客户域名>" "<客户域名>"; do
+  echo "== $d =="
+  curl -skL --max-time 15 "https://$d/" | grep -oE '[京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼]?ICP备[0-9]+号(-[0-9]+)?' | sort -u
+done
 
 # 从文件读域名（每行一个）
-pwsh -File C:\Users\Administrator\AppData\Local\hermes\skills\infogather\scripts\domain-icp-scan.ps1 -DomainFile D:\list.txt
+while read -r d; do
+  [ -z "$d" ] && continue
+  echo "== $d =="
+  curl -skL --max-time 15 "https://$d/" | grep -oE '[京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼]?ICP备[0-9]+号(-[0-9]+)?' | sort -u
+done < list.txt
 ```
 
-> ⚠️ Windows 无 pwsh 时用 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ...`
-
-### 16.2 三级方案
-
-| 层级 | 方法 | 覆盖 | 说明 |
-|------|------|:----:|------|
-| **L1** | 爬首页 footer | ~60% | 最快，`Invoke-WebRequest` grep ICP备案号 |
-| **L2** | 搜索引擎快照 | ~30% | 搜"域名 ICP备案号" |
-| **L3** | 工信部官网 | ~10% | 浏览器打开 beian.miit.gov.cn |
-
-### 16.3 区分状态码
-
-| 状态 | 含义 | 下一步 |
-|------|------|-------|
-| 200 | 有响应但 footer 无备案号 | L2 |
-| 3xx | 跳转 | 追跳转后域名 |
-| 无响应 | 域名过期/停用 | L3 |
-| 403/503 | WAF拦截 | L2 |
-
-### 16.4 输出
-
-结果导出到桌面 `域名ICP备案结果.csv`。
-
-### 16.5 ⚠️ 排障经验（2026-08-05 实测）
-
-| 坑点 | 原因 | 修复 |
-|------|------|------|
-| 中文乱码/解析失败 | PowerShell 5.1 按 ANSI 读 UTF-8 无 BOM 脚本 | 脚本必须存 **UTF-8 带 BOM** |
-| 只循环一次域名 | `param([string]$Domains)` 与脚本内 `$domains` 变量**大小写不敏感同名**，数组被强转 String | 脚本内数组变量改名 `$targetDomains` |
-| 全目标"无响应" | 本机需代理访问目标域名，脚本未带代理 | 直连测试验证；必要时给 Invoke-WebRequest 加代理 |
-| 备案号只匹配沪/京/粤 | 正则省份字串写死 | 扩展为全省份字串 |
-
----
-
-## Mode 17: 供应链信息收集（六维度全流程）⭐ 2026-08-05
-
-> 供应链收集不是单一手段，而是 **FOFA 资产测绘 + WebSearch 企业关系** 双路并行的六维度收集。
-> FOFA 铺资产面（域名/IP/证书），WebSearch 补企业关系（人员/供应商/招投标），互相不可替代。
-
-### 17.1 双路核心
-
-| 路 | 手段 | 能挖到 | 挖不到 |
-|:--|:----|:-------|:-------|
-| **A 路 FOFA** | `cert=`/`domain=`/`ip=` 反查 | 域名/IP/证书/系统/端口 | 企业组织关系、供应商、人员 |
-| **B 路 WebSearch** | 搜索引擎/招标/企业库 | 供应商/招投标/人员/公众号/小程序 | 资产 IP、开放端口 |
-
-> **教训（<客户集团>实战）**：只走 FOFA 会漏掉「富基旋风 SCM 供应商」「<客户品牌>link SCM 历史入口」
-> 「亿博士收银系统」等企业关系；只走 WebSearch 拿不到 121 条资产明细。**必须双路并行。**
-
-### 17.2 六维度清单
-
-```
-① 域名资产    → FOFA cert/domain + crt.sh + DNSDumpster
-② Web系统矩阵 → FOFA domain="主域" 翻页拉全（admin/spscm/kibana/MinIO 等）
-③ 人员信息    → WebSearch 公司名+邮箱/联系人/招聘 + 爱企查联系方式反查
-④ 供应链供应商 → WebSearch 公司名+收银/ERP/SCM/信息化 + FOFA cert=供应商域名
-⑤ 招投标线索   → WebSearch 公司名+招标/采购/中标 → 提取系统名/厂商/地址/联系人
-⑥ 高价值资产   → FOFA ip="关键IP" 全端口 → VPN/供应商门户/管理面板
-```
-
-**WebSearch 搜索模板（B 路）：**
-```
-"<公司名>" 供应链 OR 采购 OR SCM OR 供应商平台
-"<公司名>" 信息化 OR 系统 建设 OR 招标 OR 采购 2024 OR 2025
-"<公司名>" 收银 OR POS OR ERP OR 会员
-"<公司名>" 邮箱 OR 联系人 OR IT OR 招聘
-"<公司名>" 公众号 OR 小程序 OR APP
-```
-
-### 17.3 FOFA 脚本（A 路自动化）
-
-`supply_chain_collect.py`（本 skill 目录）
-
-```powershell
-python "C:\Users\Administrator\AppData\Local\hermes\skills\infogather\scripts\supply_chain_collect.py" --target <客户品牌> --key <FOFA_KEY>
-```
-
-| 参数 | 说明 |
-|------|------|
-| `--target` | 目标关键字（公司英文名/品牌名/中文名） |
-| `--key` | FOFA API Key（或 `FOFA_API_KEY` 环境变量） |
-| `--cert-exact` | 证书精确匹配 `cert.subject.cn=`（减少误报） |
-
-脚本流程（内置 15s 间隔铁律）：
-```
-Step1: cert="<target>"         证书反查 → 发现供应链域名/IP（核心，一步出全貌）
-Step2: domain="<域名>"          对发现的每个主域名查子域名资产（限前8个防配额）
-Step3: ip="<关键IP>"            对高价值 IP 查全端口（VPN/供应商门户/管理面板）
-Step4: 去重 + 导出 xlsx + 域名清单 txt（桌面 supply_chain/）
-```
-
-### 17.4 🔴 FOFA 证书搜索正确语法（血泪教训）
-
-**证书字段是点号语法，不是下划线！**
-```
-❌ cert.subject_cn="<客户域名>"    ← 下划线，FOFA 不认
-✅ cert.subject.cn="<客户域名>"    ← 点号，官方语法
-```
-
-| 字段 | 含义 | 用途 |
-|------|------|------|
-| `cert` | 证书全文 | 模糊匹配，关键字必须足够特定 |
-| `cert.subject.cn` | 持有者通用名称 | ⭐ 按域名/主机名反查（最准） |
-| `cert.subject.org` | 持有者组织 | ⭐ 按公司全称反查所有证书 |
-| `cert.issuer.org` / `cert.issuer.cn` | 颁发者 | 同 CA 资产 |
-| `cert.domain` | 证书根域名 | 按根域聚合 |
-
-**关键词选择：**
-| 目标类型 | 推荐 cert 关键字 |
-|---------|----------------|
-| 外企/跨国 | 英文品牌名（<客户品牌>/<客户品牌>/<客户品牌>）|
-| 国内企业 | 拼音缩写（hhsd）/ 英文域名主体（<客户域名>）|
-| 集团 | 母公司英文名（命中所有子/分公司证书）|
-
-### 17.5 ⛔ 查询铁律（不可违背）
-
-| # | 铁律 | 原因 |
-|:-:|:----|:----|
-| 1 | **≥15s 查询间隔** | 3.5s 触发 429 + 风控 |
-| 2 | **关键字必须足够特定** | `cert="efuture"` → 483条90%误报；品牌名/域名才安全 |
-| 3 | **结果逐个筛查归属** | cert 反查要人工确认是否真属于目标 |
-| 4 | **省着用** | Key 有风控风险，一次查最精准 q，不翻页试探 |
-| 5 | **domain 查询翻页拉全** | <客户集团> 121 条要 `--page 2` 才拿全，别只看第一页 |
-
-### 17.6 实战成果（<客户集团> <客户品牌> 验证）
-
-- FOFA 证书+域名+IP 反查 → **121 条资产**、24 个 web 系统
-- WebSearch → 挖出 **富基旋风 SCM**、**亿博士收银**、**科脉 POS** 等供应商 + <客户品牌>link SCM 历史入口
-- 高价值信号：`<客户域名>` SCM 系统、`admin` 权限管理、`kibana` 日志、MinIO 对象存储、SoftEther VPN
-- **挂马信号**：`<客户域名>` 的 www 子域被博彩 SEO 劫持 = 弱管理 → 深挖线索
-
-### 17.7 为什么证书反查有效
-
-```
-域名可以乱申请（子域名爆破靠猜）
-但 HTTPS 证书必须真实签发 → 证书字段(cert/org/CN)是目标"主动声明"的资产
-→ 用它反查 = 找到目标自己承认的资产，命中率高且含边缘资产
-```
-
-### 17.8 ⚠️ 坑点
-
-| 坑点 | 说明 |
-|------|------|
-| 误报多 | 证书关键字太短误伤同名公司（<客户品牌> 命中台湾精密机械）→ `--cert-exact` 或人工筛 |
-| 配额消耗 | 每个域名/IP 查询消耗次数 → 脚本限域名8个/IP6个 |
-| 海外资产 | .my/.tw 海外域是真实分支，别当误报删掉 |
-| 时间过滤 | 默认 `--months 12`，老资产去 `--months 36` |
-| 浏览器登录 | 爱企查/小蓝本需浏览器登录态（edge-profile），未登录时用 WebSearch 替代 |
-| 结果落地 | 完整总表生成见 `AIENV/tmp_js/scripts/build_supply_report_full.py`（7 sheet 六维度） |
+> 若本机已安装 `pwsh`（非 Kali 默认），仍可运行历史脚本 `domain-icp-scan.ps1`；Kali 默认使用上面的 Bash/curl 方案。

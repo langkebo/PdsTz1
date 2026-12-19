@@ -19,7 +19,7 @@ description: >-
 > **🔒 铁律(2026-08-14 用户绑死, 违反=返工)**: 禁 curl 下载 JS + 手写正则提 API。
 > JS 提取 API 必须走: CDP 内存提取(`scripts/cdp_dump_scripts.py <url关键字> <输出目录>` 或 `scripts/cdppro.py sweep/netnav`)
 > → B线工具(`desurl_extract.py` / `vue_route_extract.py`)。CDP 直连 403 → 先确认浏览器带
-> `--remote-allow-origins=*`(已加进 start_chrome_mcp.bat), 禁止降级 curl+正则。
+> `--remote-allow-origins=*`(已加进启动脚本 scripts/start_chrome_mcp.sh), 禁止降级 curl+正则。
 >
 > **⚠️ CDP 被 Origin 拒时的性能兜底(2026-08-23 实战)**: Edge 9222 未开 `--remote-allow-origins=*`
 > 时 WebSocket 握手 403。**不降级为"curl 读 HTML script src"**(只覆盖 ~20% 懒加载 chunk), 改用:
@@ -203,7 +203,7 @@ def req(method, url, data=None, headers=None, timeout=10):
 
 ## 0.6 验证码识别通用工具 captcha_ocr.py（爆破前置）
 
-> **路径**: `C:\Users\<用户>\AppData\Local\hermes\skills\chrome-hack\scripts\captcha_ocr.py`
+> **路径**: `/root/Desktop/PdsTz/skills/chrome-hack\scripts\captcha_ocr.py`
 > **铁律(2026-08-03 用户定)**: **验证码/密码爆破只能子 agent 后台执行 + 20 分钟硬超时，搞不出来就止损**，主线程绝不跑爆破。
 
 **纯识别模块(不含爆破主循环), 供子 agent 爆破脚本 import 复用:**
@@ -233,7 +233,7 @@ ocr.solve_arithmetic(exp)      # 解算术表达式
 
 ## 0.7 CDP 下载 JS → B线工具批量提取（梭哈管线）
 
-> **路径**: `C:\Users\<用户>\AppData\Local\hermes\skills\chrome-hack\scripts\cdp_js_extract.py`
+> **路径**: `/root/Desktop/PdsTz/skills/chrome-hack\scripts\cdp_js_extract.py`
 > **铁律(2026-08-03 用户定)**: CDP 下载的 JS，**API 提取必须用 B线现成工具（desurl_extract.py 10策略 + vue_route_extract.py）**，禁止手写正则。skill 的 desurl 铁律同样适用。
 
 **用法**:
@@ -344,11 +344,11 @@ python scripts/cdp_dump_scripts.py <url关键字> <输出目录>
 
 > **分工铁律**: 交互主战场=**MCP**(快照/uid点击/fill_form/wait/上传/Lighthouse)；并发+数据采集=**cdppro**(MCP做不了的)；MCP 卡死时 cdppro 交互兜底。
 
-**路径**: `C:\Users\<用户>\AppData\Local\hermes\skills\chrome-hack\scripts\cdppro.py`
+**路径**: `/root/Desktop/PdsTz/skills/chrome-hack\scripts\cdppro.py`
 **前置**: Edge :9222 已开 + `--remote-allow-origins=*`
 
 ```powershell
-python C:\Users\<用户>\AppData\Local\hermes\skills\chrome-hack\scripts\cdppro.py <cmd> [args]
+python /root/Desktop/PdsTz/skills/chrome-hack\scripts\cdppro.py <cmd> [args]
 ```
 
 | 命令 | 用途 |
@@ -422,7 +422,7 @@ python ...cdppro.py batch "t1,t2,t3"     # 3目标各开一个tab
   - `③ 读取捕获API`
   - `④ 路由守卫绕过` = Clear_vue_Navigation_Guards.js 精简版
   - `⑤ 访问路由触发API`
-- **AntiDebug_Breaker-3.0.8** (`D:\Backup\Documents\extension\AntiDebug_Breaker-3.0.8\`) — 完整 hook 库：
+- **AntiDebug_Breaker-3.0.8** (`/root/Desktop/Documents/extension\AntiDebug_Breaker-3.0.8\`) — 完整 hook 库：
   - `scripts\Get_Vue_0.js` / `Get_Vue_1.js` — 完整 Vue 实例+路由获取（DOM监控）
   - `scripts\hook_fetch.js` / `hook_xhr_open.js` / `hook_xhr_setRequestHeader.js` — API 请求捕获
   - `scripts\Clear_vue_Navigation_Guards.js` — 路由守卫绕过（文章作者）
@@ -892,7 +892,7 @@ cross* (跨场景) / sign* (签到) / multi* (多开) / force* (强制)
 
 **流程闭环**:
 ```
-desjs 产出 hits (D:\Backup\Downloads\desjs_auto\*_hits.txt)
+desjs 产出 hits (/root/Desktop/Downloads/desjs_auto\*_hits.txt)
   ↓
 chrome-hack 打开目标 (Step 0-7)
   ↓
@@ -1074,7 +1074,7 @@ async () => {
 
 ### 7.4 使用方式
 
-AntiDebug_Breaker 是 Chrome 扩展，需在 Edge 加载（`edge://extensions/` 开发者模式加载 `D:\Backup\Documents\extension\AntiDebug_Breaker-3.0.8`）。加载后：
+AntiDebug_Breaker 是 Chrome 扩展，需在 Edge 加载（`edge://extensions/` 开发者模式加载 `/root/Desktop/Documents/extension\AntiDebug_Breaker-3.0.8`）。加载后：
 1. 打开目标站点
 2. 在 popup 中启用对应的 hook（fetch/xhr/crypto/cookie）
 3. 页面操作登录/功能 → 控制台/扩展面板看到捕获的 API 请求 + 加密密钥

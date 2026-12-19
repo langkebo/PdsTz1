@@ -4,7 +4,7 @@ description: "构建或查询 Karpathy 风格的互链 markdown 知识库(LLM Wi
 version: 2.1.0
 author: Hermes Agent
 license: MIT
-platforms: [linux, macos, windows]
+platforms: [linux]
 metadata:
   hermes:
     tags: [wiki, knowledge-base, research, notes, markdown, rag-alternative]

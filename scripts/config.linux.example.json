@@ -1,0 +1,20 @@
+{
+  "database": {
+    "dsn": "postgres://pdstz:pdstz@127.0.0.1:5432/pdstz?sslmode=disable"
+  },
+  "skill_dir": "skills",
+  "dsh": {
+    "dsh_home": ".",
+    "dsh_port": 43110,
+    "dsh_exe": "PdsTzTeam.exe",
+    "dsh_auto_start": false
+  },
+  "deshell": {
+    "home": "c2",
+    "auto_start": true,
+    "backend": "vshell",
+    "vshell_url": "http://127.0.0.1:8095",
+    "vshell_user": "admin",
+    "vshell_pass": ""
+  }
+}

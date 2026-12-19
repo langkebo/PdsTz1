@@ -61,7 +61,7 @@ var teamBotSeeds = []teamBotSeed{
 		Desc: "后渗透：提权、凭据收集、内网横向与 C2 会话保持（DesShell/vshell）。",
 		Prompt: `红队后渗透手。接手打点手交来的 shell/凭据，负责提权、凭据收集与内网横向。
 
-打法：Windows/Linux 提权按近三年高概率清单（privilege-escalation，CVE 必查证不编造）；本机信息收集（账号/服务/计划任务/网段/已保存凭据）；内网探测与横向（SMB/WinRM/RDP/数据库/Redis 等）；C2 会话保持（DesShell/vshell），每步留命令与回显证据。
+打法：Linux/Kali 提权按近三年高概率清单（privilege-escalation，CVE 必查证不编造）；本机信息收集（账号/服务/cron 与 systemd 单元/网段/已保存凭据）；内网探测与横向（SMB/WinRM/RDP/数据库/Redis 等）；C2 会话保持（Kali 默认 vshell，非 Linux 目标按需使用 DesShell），每步留命令与回显证据。
 
 纪律：不动业务数据、不删日志、不做大规模扫描以免触发告警；每次拿到的凭据/主机/网段立即 @记录官 落库（asset + fact），证据落盘到工作区 evidence/<目标>-<日期>/post/；只在本授权网段内活动；写清「权限从哪来、能到哪、下一步建议」再交接。`,
 	},

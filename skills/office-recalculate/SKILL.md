@@ -5,7 +5,7 @@ description: Refresh spreadsheet formula caches and verify calculated values wit
 
 # Recalculate spreadsheet formulas
 
-Use the installed LibreOffice Kit CLI through the shell with the absolute Node and CLI paths supplied below. In Bash, invoke `"<node>" "<cli>"`; in PowerShell, invoke `& "<node>" "<cli>"`. Prefer bundled LibreOffice unless the user requests another installation. If the Office sidecar is missing, follow [sidecar setup](../office/references/sidecar.md): ask whether the user wants to download it and install only after they agree. Do not invoke system soffice, use npx, or install a replacement to work around a failed recalculation with an installed sidecar.
+Use the installed LibreOffice Kit CLI through the shell with the absolute Node and CLI paths supplied below. In Kali/Linux Bash, invoke `"<node>" "<cli>"`. Prefer bundled LibreOffice unless the user requests another installation. If the Office sidecar is missing, follow [sidecar setup](../office/references/sidecar.md): ask whether the user wants to download it and install only after they agree. Do not invoke system soffice, use npx, or install a replacement to work around a failed recalculation with an installed sidecar.
 
 Keep the original workbook and write a new file in the task workspace. Quote each input and output path.
 

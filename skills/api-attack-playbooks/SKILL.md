@@ -1002,7 +1002,7 @@ ans = {"+": a+c, "-": a-c, "×": a*c, "x": a*c, "*": a*c, "/": a/c}[op]
 复验历史漏洞时目标连接被拒 ≠ 直接报告失败, 走三步证据链后再下结论:
 1. **公网 sanity 对照**: 同机 GET baidu.com=200 排除本机网络问题 (env 无代理时)
 2. **端口扫描 + banner**: 常见端口 TCP connect_ex 探测 + 22 banner (SSH-2.0-OpenSSH_x Ubuntu 版本串) 确认主机存活
-3. **Windows socket 错误码语义**: 10061 (WSAECONNREFUSED) = RST, 端口无监听但主机活着; 10035 = 防火墙过滤/黑洞 (SYN 无响应); 10060 = 超时。21 OPEN 但 banner 超时 = 放行 SYN 或服务异常, 不深究
+3. **Linux socket 错误语义**: ECONNREFUSED (111) = RST, 端口无监听但主机活着; EAGAIN/无响应 = 防火墙过滤/黑洞 (SYN 无响应); ETIMEDOUT (110) = 超时。21 OPEN 但 banner 超时 = 放行 SYN 或服务异常, 不深究
 3b. **宝塔/按 Host 分站反例 (2026-08-09 <客户域名> 实测)**: 前端裸 IP 返回 nginx 默认页 "没有找到站点" (Last-Modified 2017 特征) **≠ 前端下线** — 宝塔面板按 Host 头分发虚拟主机, 裸 IP 无绑定站点才显示默认页。处置: 枚举 Host 头 (`Host: www.域名` / `admin.域名` / `api.域名` 等子域变体) 再判存活; 实测 <IP> 裸 IP=默认页, `Host: <客户域名>`=管理后台 Vue SPA, `Host: <客户域名>`=H5 壳。别拿默认页当"前端下线"证据
 4. **如实落库**: 历史已验证漏洞标注 "08-02 已验证 + 复验时点服务下线", status 保持 open 并注明无法区分 '已修复' 与 '临时下线'; 服务不可达时不做写操作验证, 不伪造复验结果 (200 OK 只能来自真实响应)
 

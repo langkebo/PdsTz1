@@ -4,7 +4,7 @@ description: "调试 Node.js 时用:--inspect 与 CDP、node inspect REPL、附�
 version: 1.0.0
 author: Hermes Agent
 license: MIT
-platforms: [linux, macos, windows]
+platforms: [linux]
 metadata:
   hermes:
     tags: [debugging, nodejs, node-inspect, cdp, breakpoints, ui-tui]

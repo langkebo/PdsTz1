@@ -4,7 +4,7 @@ description: "监控博客与订阅源时用:blogwatcher-cli 管理 RSS/Atom fee
 version: 2.0.0
 author: JulienTant (fork of Hyaxia/blogwatcher)
 license: MIT
-platforms: [linux, macos, windows]
+platforms: [linux]
 metadata:
   hermes:
     tags: [RSS, Blogs, Feed-Reader, Monitoring]

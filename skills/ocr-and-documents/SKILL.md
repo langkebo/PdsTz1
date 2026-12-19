@@ -4,7 +4,7 @@ description: "从 PDF 或扫描件提取文本时用:pymupdf(轻量)与 marker-p
 version: 2.3.0
 author: Hermes Agent
 license: MIT
-platforms: [linux, macos, windows]
+platforms: [linux]
 metadata:
   hermes:
     tags: [PDF, Documents, Research, Arxiv, Text-Extraction, OCR]

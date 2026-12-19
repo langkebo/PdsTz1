@@ -247,9 +247,9 @@ playwright-cli -s=msedge detach
 playwright-cli delete-data
 ```
 
-## URLs with `&` on Windows
+## URLs with `&` (Kali/Linux)
 
-On Windows, `cmd.exe` and PowerShell treat `&` as a command separator, so URLs with multiple query parameters get truncated before `playwright-cli` runs. Escape `&` with `^&` in `cmd.exe`, or use `--%` in PowerShell:
+Kali/Linux 的 Bash 中请始终用单引号包裹含查询参数的完整 URL，避免 `&` 被 shell 解释为后台执行符：
 
 ```batch
 playwright-cli goto "https://example.com/?a=1^&b=2"

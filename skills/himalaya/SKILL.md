@@ -4,7 +4,7 @@ description: "在终端收发 IMAP/SMTP 邮件时用:Himalaya CLI 的安装与�
 version: 1.1.0
 author: community
 license: MIT
-platforms: [linux, macos, windows]
+platforms: [linux]
 metadata:
   hermes:
     tags: [Email, IMAP, SMTP, CLI, Communication]

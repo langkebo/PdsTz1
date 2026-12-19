@@ -59,6 +59,11 @@ type Server struct {
 	selfcheck *selfcheckState // 启动自检状态（P0）
 	basicAuth basicAuthGate
 
+	// 登录失败限流/锁定状态（P2-9），按客户端 IP 计数。
+	authLimitMu sync.Mutex
+	authFails   map[string]*loginFailState
+	authNow     func() time.Time // 测试可注入时钟；nil 时用 time.Now
+
 	// mcpStoreOverride replaces the PostgreSQL-backed MCP server store in tests.
 	mcpStoreOverride mcpStore
 	// mcpCreateMu serializes MCP task creation so a token's quota check and the
@@ -324,6 +329,10 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 	initDisciplinePolicy(s)
 	// DSH 运行目录的 MCP 双写目标校正（8080 → PdsTz 端口，幂等）。
 	ensureDSHCordisPatch()
+	// 启动时同步一次双写配置（P2-9）：签发短时服务 token 覆盖旧的口令配置。
+	if m.pg != nil {
+		s.syncDualWriteConfig()
+	}
 	// DSH 自动拉起（P0）：显式开启 PdsTz_DSH_AUTOSTART / dsh.dsh_auto_start 且配置了
 	// DSH_HOME 时，在后台拉起 DSH 内核（不阻塞启动；失败只记日志，不影响主服务）。
 	if config.DSHAutoStart() && config.DSHHome() != "" {
@@ -376,6 +385,13 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 // Close waits for proxy pool supervision to stop and stops running sandboxes before DB close.
 func (s *Server) Close() {
 	if s != nil {
+		// 停止由本进程拉起的 DSH / C2 子进程（外部启动的实例不受影响）。
+		if s.dsh != nil {
+			s.dsh.stop()
+		}
+		if s.deshell != nil {
+			s.deshell.Stop()
+		}
 		s.proxyPoolWG.Wait()
 		if s.proxyRoutes != nil {
 			s.proxyRoutes.mu.Lock()
@@ -1338,8 +1354,9 @@ func (s *Server) Handler() http.Handler {
 	root := http.NewServeMux()
 	root.Handle("/api/", api)
 	// 静态桥接文件：/static/dsh-port.json（与原 DRT 前端 dsh-bridge.js 的约定一致，
-	// 前端读它拿 DSH 带 token 地址）。由后端从 dataDir/dsh-port.json 提供。
-	root.HandleFunc("GET /static/dsh-port.json", s.serveDSHPortFile)
+	// 前端读它拿 DSH 带 token 地址）。文件含 launch token，必须与 /api/dsh/port 一样
+	// 经过 JWT 鉴权，不能匿名暴露。
+	root.Handle("GET /static/dsh-port.json", s.requireAuth(http.HandlerFunc(s.serveDSHPortFile)))
 	root.Handle("/", s.webuiHandler())
 	// /mcp sits outside the Basic Auth gate on purpose: an external MCP client has
 	// one Authorization header and it carries the access token, so it could never

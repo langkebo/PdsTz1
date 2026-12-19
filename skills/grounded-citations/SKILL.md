@@ -4,7 +4,7 @@ description: "需要给结论挂可核验来源、避免无据断言时用:引�
 version: 1.1.0
 author: Hermes Agent + Teknium
 license: MIT
-platforms: [linux, macos, windows]
+platforms: [linux]
 metadata:
   hermes:
     tags: [Research, Citations, Grounding, Sources, Web, Reports]

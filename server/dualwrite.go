@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"time"
 
 	"github.com/langkebo/PdsTz1/config"
 )
@@ -17,19 +18,22 @@ import (
 // 都从各自目录的 `.drt_config.json` 读平台地址与凭据；没有凭据时双写会「静默跳过」，
 // 表现是「pentrack 落库成功、平台看不到」。
 //
-// PdsTz 的登录是单管理员（用户名固定 PdsTz，口令以 bcrypt 存 settings 表），
-// 所以在「首次 setup / 登录成功 / 改密成功」时把口令写到两份 .drt_config.json：
+// P2-9：不再把登录口令明文写入 .drt_config.json，改为签发短时服务 token
+// （HS256 JWT，scope=service，带 pwd_ver，有效期 serviceTokenTTL）。
+//   - 调用方优先使用 token；config 中不再包含 password 字段；
+//   - 改密会 bump pwd_ver，旧 token 立即失效，由 syncDualWriteConfig 重签；
+//   - 文件权限 0600，并已在 .gitignore 中排除，不入库。
+//
+// 写入位置：
 //   - <BaseDir>/mcp-servers/pentrack/.drt_config.json   （PdsTz 自己拉起的 MCP）
 //   - <DSH_HOME>/resources/pentrack/.drt_config.json    （DSH 内核拉起的 MCP）
-//
-// 说明：原项目（DesRedTeam）也是把平台口令明文放在 .drt_config.json（见技术文档 11.5），
-// 这里保持同样约定；文件权限 0600，并已在 .gitignore 中排除，不入库。
 // ============================================================================
 
 type drtConfig struct {
-	URL      string `json:"url"`
-	Username string `json:"username"`
-	Password string `json:"password"`
+	URL       string `json:"url"`
+	Username  string `json:"username,omitempty"`
+	Token     string `json:"token,omitempty"`
+	ExpiresAt string `json:"expires_at,omitempty"`
 }
 
 // dualWriteConfigPaths 返回需要写入 .drt_config.json 的目录（不存在则跳过）。
@@ -44,16 +48,27 @@ func dualWriteConfigPaths() []string {
 	return dirs
 }
 
-// syncDualWriteConfig 把平台地址与账号口令写入 pentrack 的 .drt_config.json。
-// 密码为空时不做任何事（例如启动时没有明文口令可用）。
-func (s *Server) syncDualWriteConfig(password string) {
-	if password == "" {
+// syncDualWriteConfig 把平台地址与短时服务 token 写入 pentrack 的 .drt_config.json。
+// 不再需要明文口令；无法签发（如 jwtKey 未初始化）时跳过。
+func (s *Server) syncDualWriteConfig() {
+	if s == nil || len(s.jwtKey) == 0 {
+		return
+	}
+	ver, err := s.authPasswordVersion()
+	if err != nil {
+		log.Printf("[dualwrite] 读取口令版本失败，跳过同步: %v", err)
+		return
+	}
+	token, err := signAuthJWT(s.jwtKey, ver, serviceTokenKey, serviceTokenTTL)
+	if err != nil {
+		log.Printf("[dualwrite] 签发服务 token 失败: %v", err)
 		return
 	}
 	cfg := drtConfig{
-		URL:      "http://127.0.0.1:" + strconv.Itoa(config.SelfPort()),
-		Username: "PdsTz",
-		Password: password,
+		URL:       "http://127.0.0.1:" + strconv.Itoa(config.SelfPort()),
+		Username:  "PdsTz",
+		Token:     token,
+		ExpiresAt: time.Now().Add(serviceTokenTTL).UTC().Format(time.RFC3339),
 	}
 	data, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
@@ -68,6 +83,10 @@ func (s *Server) syncDualWriteConfig(password string) {
 			log.Printf("[dualwrite] 写入 %s 失败: %v", p, err)
 			continue
 		}
-		log.Printf("[dualwrite] 双写配置已同步: %s", p)
+		// WriteFile 不会收紧已存在文件的权限，显式 chmod 保证 0600。
+		if err := os.Chmod(p, 0o600); err != nil {
+			log.Printf("[dualwrite] 收紧 %s 权限失败: %v", p, err)
+		}
+		log.Printf("[dualwrite] 双写配置已同步（服务 token，有效期 %s）: %s", serviceTokenTTL, p)
 	}
 }

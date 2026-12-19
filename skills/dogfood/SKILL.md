@@ -2,7 +2,7 @@
 name: dogfood
 description: "对 Web 应用做探索式 QA 时用:主动找 bug、留可复现证据、出报告。"
 version: 1.0.0
-platforms: [linux, macos, windows]
+platforms: [linux]
 metadata:
   hermes:
     tags: [qa, testing, browser, web, dogfood]

@@ -5,7 +5,7 @@ description: Convert an Office document to a requested PDF with LibreOffice Kit.
 
 # Export an Office document to PDF
 
-Use the installed LibreOffice Kit CLI through the shell with the absolute Node and CLI paths supplied below. In Bash, invoke `"<node>" "<cli>"`; in PowerShell, invoke `& "<node>" "<cli>"`. Prefer bundled LibreOffice unless the user requests another installation. If the Office sidecar is missing, follow [sidecar setup](../office/references/sidecar.md): ask whether the user wants to download it and install only after they agree. Do not invoke system soffice, use npx, or install a replacement to work around a failed conversion with an installed sidecar.
+Use the installed LibreOffice Kit CLI through the shell with the absolute Node and CLI paths supplied below. In Kali/Linux Bash, invoke `"<node>" "<cli>"`. Prefer bundled LibreOffice unless the user requests another installation. If the Office sidecar is missing, follow [sidecar setup](../office/references/sidecar.md): ask whether the user wants to download it and install only after they agree. Do not invoke system soffice, use npx, or install a replacement to work around a failed conversion with an installed sidecar.
 
 Convert the final saved Office file to a new PDF in the task workspace. Preserve the source. Quote each input and output path.
 

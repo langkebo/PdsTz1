@@ -4,7 +4,7 @@ description: "遇到疑难 bug 时用:四阶段根因调试,先理解再改代�
 version: 1.1.0
 author: Hermes Agent (adapted from obra/superpowers)
 license: MIT
-platforms: [linux, macos, windows]
+platforms: [linux]
 metadata:
   hermes:
     tags: [debugging, troubleshooting, problem-solving, root-cause, investigation]

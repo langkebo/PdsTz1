@@ -4,7 +4,7 @@ description: "做地理相关查询时用:地理编码、POI 检索、路径规�
 version: 1.2.0
 author: Mibayy
 license: MIT
-platforms: [linux, macos, windows]
+platforms: [linux]
 metadata:
   hermes:
     tags: [maps, geocoding, places, routing, distance, directions, nearby, location, openstreetmap, nominatim, overpass, osrm]

@@ -4,7 +4,7 @@ description: "需要先对齐方案再动手时用:只把 markdown 计划写进 
 version: 2.0.0
 author: Hermes Agent (writing-craft adapted from obra/superpowers)
 license: MIT
-platforms: [linux, macos, windows]
+platforms: [linux]
 metadata:
   hermes:
     tags: [planning, plan-mode, implementation, workflow, design, documentation]

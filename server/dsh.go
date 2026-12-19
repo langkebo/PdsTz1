@@ -51,13 +51,16 @@ type DSHStatus struct {
 
 // dshBridge 管理 DSH 内核进程与桥接文件。
 type dshBridge struct {
-	mu      sync.Mutex
-	dataDir string
-	cmd     *exec.Cmd
-	pid     int
-	token   string
-	url     string
-	lastErr string
+	mu          sync.Mutex
+	dataDir     string
+	cmd         *exec.Cmd
+	pid         int
+	token       string
+	url         string
+	lastErr     string
+	starting    bool // 正在拉起中，防重入（守护/并发 API 不会重复起第二个宿主）
+	userStopped bool // 用户主动停止，退出回调不再记为错误，守护也不自动拉起
+	managed     bool // 曾由本进程拉起过（崩溃后允许守护重拉；用户 Stop 后清除）
 }
 
 func newDSHBridge(dataDir string) *dshBridge {
@@ -178,18 +181,25 @@ func (b *dshBridge) statusLocked() DSHStatus {
 		st.Configured = fileExists(launcher) &&
 			fileExists(filepath.Join(home, "dsh-linux", "node_modules", "@deepseek-ai", "dsh-desktop-host", "lib", "index.js")) &&
 			fileExists(filepath.Join(home, "dsh-home", "profiles", "desktop"))
-		if u, p, pid, ok := readDSHLinuxState(b.linuxStatePath()); ok {
+		// Linux 以运行态文件为权威：没有 dsh-linux.json 时不得拿默认端口 43110 误判运行中。
+		u, p, pid, ok := readDSHLinuxState(b.linuxStatePath())
+		st.Running = false
+		st.URL, st.Token = "", ""
+		if ok {
 			st.Port, st.URL = p, u
-			if st.PID == 0 && pid > 0 {
+			if pid > 0 {
 				st.PID = pid
 			}
+			if st.PID == 0 && b.pid > 0 {
+				st.PID = b.pid
+			}
+			if p > 0 && tcpPortOpen("127.0.0.1", p) {
+				st.Running = true
+				b.url, b.token = st.URL, ""
+			}
+		} else if b.pid > 0 {
+			st.PID = b.pid
 		}
-		st.Running = tcpPortOpen("127.0.0.1", st.Port)
-		if !st.Running {
-			st.URL, st.Token = "", ""
-			return st
-		}
-		b.url, b.token = st.URL, ""
 		return st
 	}
 	// 端口/地址：DSH 自己发布的桥文件最权威（DSH 的 Electron 主进程 publishHarnessPort
@@ -315,16 +325,17 @@ func discoverPortFile() (u, token string, port int, ok bool) {
 // 说明：DSH 是 Electron 桌面程序，正常应由用户手动启动；这里提供「可选自动拉起」，
 // 供 API/脚本按需使用。启动后等待端口就绪并写 dsh-port.json。
 func (b *dshBridge) start() DSHStatus {
+	// P0-1：DSH 拉起前先做出厂种子自举（幂等；已有团队绝不覆盖）。
+	// 保证换目录/新机器首次启动时 7 Bot + 1 群团队预设在位。
+	// 注意：必须在 Linux 分支之前执行，否则纯 Node 宿主会跳过种子自举。
+	if home := config.DSHHome(); home != "" {
+		ensureDSHSeed(home)
+	}
 	// Linux(Kali)：走 node 启动器（Phase 4），不走 Electron 可执行文件。
 	if home := config.DSHHome(); home != "" {
 		if launcher := dshLinuxLauncher(home); launcher != "" {
 			return b.startLinux(home, launcher)
 		}
-	}
-	// P0-1：DSH 拉起前先做出厂种子自举（幂等；已有团队绝不覆盖）。
-	// 保证换目录/新机器首次启动时 7 Bot + 1 群团队预设在位。
-	if home := config.DSHHome(); home != "" {
-		ensureDSHSeed(home)
 	}
 	b.mu.Lock()
 	home := config.DSHHome()
@@ -385,6 +396,9 @@ func (b *dshBridge) start() DSHStatus {
 	}
 	b.cmd = cmd
 	b.pid = cmd.Process.Pid
+	b.starting = true
+	b.userStopped = false
+	b.managed = true
 	b.lastErr = ""
 	log.Printf("[dsh] 已拉起 DSH 内核 pid=%d exe=%s", b.pid, exe)
 	b.mu.Unlock()
@@ -400,17 +414,23 @@ func (b *dshBridge) start() DSHStatus {
 			select {
 			case <-exitCh:
 				b.mu.Lock()
-				b.pid = 0
-				b.cmd = nil
-				b.lastErr = "DSH 进程启动后立即退出（端口未就绪）"
+				if b.cmd == cmd {
+					b.pid = 0
+					b.cmd = nil
+					b.starting = false
+					if !b.userStopped {
+						b.lastErr = "DSH 进程启动后立即退出（端口未就绪）"
+					}
+				}
 				b.mu.Unlock()
 				log.Printf("[dsh] DSH 进程启动后立即退出")
 				return
 			case <-ticker.C:
 				if _, _, p, ok := discoverPortFile(); ok && tcpPortOpen("127.0.0.1", p) {
 					b.mu.Lock()
-					b.ensurePortFileLocked(p)
-					if b.lastErr != "" {
+					if b.cmd == cmd {
+						b.ensurePortFileLocked(p)
+						b.starting = false
 						b.lastErr = ""
 					}
 					b.mu.Unlock()
@@ -419,8 +439,9 @@ func (b *dshBridge) start() DSHStatus {
 				}
 				if tcpPortOpen("127.0.0.1", port) {
 					b.mu.Lock()
-					b.ensurePortFileLocked(port)
-					if b.lastErr != "" {
+					if b.cmd == cmd {
+						b.ensurePortFileLocked(port)
+						b.starting = false
 						b.lastErr = ""
 					}
 					b.mu.Unlock()
@@ -429,8 +450,11 @@ func (b *dshBridge) start() DSHStatus {
 				}
 			case <-deadline:
 				b.mu.Lock()
-				if b.lastErr == "" {
-					b.lastErr = "DSH 启动后 30s 内端口未就绪"
+				if b.cmd == cmd {
+					b.starting = false
+					if b.lastErr == "" {
+						b.lastErr = "DSH 启动后 30s 内端口未就绪"
+					}
 				}
 				b.mu.Unlock()
 				return
@@ -445,6 +469,12 @@ func (b *dshBridge) start() DSHStatus {
 // 启动器负责 IPC 握手（desktop-auth secret / ready）、写 data/dsh-linux.json + data/dsh-port.json。
 func (b *dshBridge) startLinux(home, launcher string) DSHStatus {
 	b.mu.Lock()
+	// 正在拉起中：直接返回当前状态，避免敲两次 API / 守护并发拉起多个 node 宿主。
+	if b.starting {
+		st := b.statusLocked()
+		b.mu.Unlock()
+		return st
+	}
 	if u, p, _, ok := readDSHLinuxState(b.linuxStatePath()); ok && tcpPortOpen("127.0.0.1", p) {
 		b.lastErr = ""
 		b.url, b.token = u, ""
@@ -452,7 +482,7 @@ func (b *dshBridge) startLinux(home, launcher string) DSHStatus {
 		b.mu.Unlock()
 		return st
 	}
-	if b.pid > 0 && b.cmd != nil && readStateAlive(b.linuxStatePath()) {
+	if b.pid > 0 && b.cmd != nil && processAlive(b.pid) && readStateAlive(b.linuxStatePath()) {
 		st := b.statusLocked()
 		b.mu.Unlock()
 		return st
@@ -473,6 +503,9 @@ func (b *dshBridge) startLinux(home, launcher string) DSHStatus {
 		"PdsTz_DATA_DIR="+b.dataDir,
 	)
 	cmd.Env = env
+	if attr := childProcAttr(); attr != nil {
+		cmd.SysProcAttr = attr
+	}
 	if err := cmd.Start(); err != nil {
 		b.lastErr = "启动 DSH(Linux) 失败: " + err.Error()
 		st := b.statusLocked()
@@ -481,8 +514,13 @@ func (b *dshBridge) startLinux(home, launcher string) DSHStatus {
 	}
 	b.cmd = cmd
 	b.pid = cmd.Process.Pid
+	b.starting = true
+	b.userStopped = false
+	b.managed = true
 	b.lastErr = ""
-	log.Printf("[dsh] 已拉起 DSH(Linux node) pid=%d launcher=%s", b.pid, launcher)
+	pid := b.pid
+	log.Printf("[dsh] 已拉起 DSH(Linux node) pid=%d launcher=%s", pid, launcher)
+	st := b.statusLocked()
 	b.mu.Unlock()
 
 	// 异步等运行态文件 + 端口就绪（最多 90s；同时监听启动器退出）。
@@ -496,17 +534,23 @@ func (b *dshBridge) startLinux(home, launcher string) DSHStatus {
 			select {
 			case <-exitCh:
 				b.mu.Lock()
-				b.pid = 0
-				b.cmd = nil
-				b.lastErr = "DSH(Linux) 进程启动后立即退出（见 data/dsh-host.log）"
+				if b.cmd == cmd {
+					b.pid = 0
+					b.cmd = nil
+					b.starting = false
+					if !b.userStopped {
+						b.lastErr = "DSH(Linux) 进程启动后立即退出（见 data/dsh-host.log）"
+					}
+				}
 				b.mu.Unlock()
-				log.Printf("[dsh] DSH(Linux) 启动器已退出")
+				log.Printf("[dsh] DSH(Linux) 启动器已退出 pid=%d", pid)
 				return
 			case <-ticker.C:
 				if u, p, _, ok := readDSHLinuxState(b.linuxStatePath()); ok && tcpPortOpen("127.0.0.1", p) {
 					b.mu.Lock()
-					b.url, b.token = u, ""
-					if b.lastErr != "" {
+					if b.cmd == cmd {
+						b.url, b.token = u, ""
+						b.starting = false
 						b.lastErr = ""
 					}
 					b.mu.Unlock()
@@ -515,15 +559,18 @@ func (b *dshBridge) startLinux(home, launcher string) DSHStatus {
 				}
 			case <-deadline:
 				b.mu.Lock()
-				if b.lastErr == "" {
-					b.lastErr = "DSH(Linux) 启动后 90s 内端口未就绪（见 data/dsh-host.log）"
+				if b.cmd == cmd {
+					b.starting = false
+					if b.lastErr == "" {
+						b.lastErr = "DSH(Linux) 启动后 90s 内端口未就绪（见 data/dsh-host.log）"
+					}
 				}
 				b.mu.Unlock()
 				return
 			}
 		}
 	}()
-	return b.status()
+	return st
 }
 
 // readStateAlive 判断 dsh-linux.json 里记录的端口是否仍在监听。
@@ -541,11 +588,15 @@ func (b *dshBridge) stop() DSHStatus {
 	pid := b.pid
 	home := config.DSHHome()
 	linux := home != "" && dshLinuxLauncher(home) != ""
+	// 标记用户主动停止：退出回调不记错误，守护也不再自动拉起。
+	b.userStopped = true
+	b.managed = false
+	b.starting = false
 	b.mu.Unlock()
 
 	if cmd != nil && cmd.Process != nil && pid > 0 && processAlive(pid) {
 		if linux {
-			// 先发中断 → 启动器向 host 发 shutdown 并等端口释放，最多 8s，再强杀。
+			// 先发中断 → 启动器向 host 发 shutdown 并等端口释放，最多 8s，再整组强杀。
 			_ = cmd.Process.Signal(os.Interrupt)
 			for i := 0; i < 80; i++ {
 				time.Sleep(100 * time.Millisecond)
@@ -553,15 +604,24 @@ func (b *dshBridge) stop() DSHStatus {
 					break
 				}
 			}
-			_ = cmd.Process.Kill()
-		} else {
-			_ = cmd.Process.Kill()
+		}
+		terminateChildProcess(cmd, pid)
+		// 等进程真正退出（≤2s），让状态/端口尽早收敛。
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) && processAlive(pid) {
+			time.Sleep(50 * time.Millisecond)
 		}
 		log.Printf("[dsh] 已停止 DSH 内核 pid=%d", pid)
 	}
+	if linux {
+		_ = os.Remove(b.linuxStatePath())
+	}
 	b.mu.Lock()
-	b.cmd = nil
-	b.pid = 0
+	if b.cmd == cmd {
+		b.cmd = nil
+		b.pid = 0
+	}
+	b.starting = false
 	b.url = ""
 	b.token = ""
 	st := b.statusLocked()
@@ -598,7 +658,11 @@ func (b *dshBridge) writePortFile(u string, port int) {
 	}
 	data, _ := json.Marshal(payload)
 	if err := os.MkdirAll(b.dataDir, 0o755); err == nil {
-		_ = os.WriteFile(b.portFilePath(), data, 0o644)
+		p := b.portFilePath()
+		// 桥文件里含 DSH launch token：仅属主可读写。
+		if err := os.WriteFile(p, data, 0o600); err == nil {
+			_ = os.Chmod(p, 0o600)
+		}
 	}
 }
 
@@ -672,14 +736,8 @@ func processAlive(pid int) bool {
 	if pid <= 0 {
 		return false
 	}
-	p, err := os.FindProcess(pid)
-	if err != nil {
-		return false
-	}
-	// Windows: os.FindProcess 总能成功；用 Signal(0) 在类 Unix 判活，Windows 用
-	// OpenProcess 不可跨平台，这里用「端口是否在听」兜底（见 statusLocked）。
-	_ = p
-	return true
+	// 类 Unix 用信号 0 判活；Windows 用「端口是否在听」兜底（见 statusLocked）。
+	return signalProcessAlive(pid)
 }
 
 func tcpPortOpen(host string, port int) bool {

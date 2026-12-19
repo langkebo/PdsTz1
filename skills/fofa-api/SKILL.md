@@ -34,13 +34,13 @@ $env:FOFA_API_KEY = "<YOUR_FOFA_API_KEY>"
 ## 本机运行姿势(Git Bash 缺失时, 2026-08-15 实测)
 
 > 本机 terminal/read_file 工具会报 Git Bash not found → 统一走 execute_code + subprocess。
-> fofa.py 绝对路径: `C:\Users\<用户>\AppData\Local\hermes\skills\fofa-api\scripts\fofa.py`
+> fofa.py 绝对路径: `/root/Desktop/PdsTz/skills/fofa-api/scripts/fofa.py`
 
 ```python
 import subprocess, re
 key = re.search(r'FOFA_KEY\s*=\s*["\']([^"\']+)["\']',
     open(r'E:\BaiduNetdiskDownload\Ai\nocobase_pipeline.py', encoding='utf-8', errors='ignore').read()).group(1)
-r = subprocess.run(['python', r'C:\Users\<用户>\AppData\Local\hermes\skills\fofa-api\scripts\fofa.py',
+r = subprocess.run(['python3', r'/root/Desktop/PdsTz/skills/fofa-api/scripts/fofa.py',
     'domain', '<客户域名>', '--size', '200', '--key', key],
     capture_output=True, text=True, encoding='utf-8', errors='ignore', timeout=120)
 print(r.stdout)

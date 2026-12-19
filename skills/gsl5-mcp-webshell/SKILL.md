@@ -10,7 +10,7 @@ description: "管理 GSL5/哥斯拉 WebShell 时用:shell 增删改查、工具 
 排查 GSL5 弹窗报错（NPE/初始化失败/删除失败/乱码），或验证 DesRedTeam 平台的 GSL5 集成。
 
 ## 服务与接入 (DesRedTeam 发布包/本机)
-- 服务: `cd gsl5 && jre8\bin\java.exe -jar gsl5.jar mcp 9123`（发布包 gsl5/ 目录，jre8 内置）
+- 服务: `cd gsl5 && java -jar gsl5.jar mcp 9123`（Kali 使用系统 `java`，发布包 `gsl5/` 目录）
 - MCP streamable http: `http://127.0.0.1:9123/message`
   - Header: `Authorization: Bearer <REDACTED-GSL5-TOKEN>`
   - token 同值位置: config.yaml `external_mcp.servers.gsl5.headers` 与 `gsl5/profile/mcp.token`
@@ -45,7 +45,7 @@ description: "管理 GSL5/哥斯拉 WebShell 时用:shell 增删改查、工具 
 
 ## 验证闭环（添加后必测）
 1. `shell_add` → 返回 "添加成功! Shell ID: <uuid>"
-2. `shell_test` {shellId} → 期望 `连接测试成功 | encoding=GBK | FileRoot : C:\;D:\;`
+2. `shell_test` {shellId} → 期望 `连接测试成功 | encoding=GBK | FileRoot : /;`（Linux 目标返回 Linux 根路径）
    - 失败且目标端口 TCP 可达 → 优先怀疑 cryption/payload 名不对
 3. `shell_exec` {shellId, command:"whoami"} → 期望真实输出（如 win-xxx\administrator）
 4. `shell_list` 确认条目 + encoding 正确（GBK+ 表示已自适应）

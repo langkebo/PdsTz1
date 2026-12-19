@@ -326,7 +326,13 @@ _drt_auth = {"token": _DRT_TOKEN, "expires": 0.0}
 
 
 def _drt_login():
-    if not _DRT_PASSWORD or _drt_auth["expires"] >= time.time():
+    # P2-9: 配置了 token（如 PdsTz 写入的短时服务 token）时优先直接使用，不再走口令登录覆盖
+    if _drt_auth["expires"] >= time.time():
+        return
+    if _drt_auth.get("token"):
+        _drt_auth["expires"] = time.time() + 6 * 3600
+        return
+    if not _DRT_PASSWORD:
         return
     try:
         req = urllib.request.Request(

@@ -4,7 +4,7 @@ description: "配置 GitHub 认证时用:HTTPS token、SSH key、gh CLI 登录,�
 version: 1.1.0
 author: Hermes Agent
 license: MIT
-platforms: [linux, macos, windows]
+platforms: [linux]
 metadata:
   hermes:
     tags: [GitHub, Authentication, Git, gh-cli, SSH, Setup]

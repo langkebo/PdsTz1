@@ -8,20 +8,29 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/golang-jwt/jwt/v5"
-	"golang.org/x/crypto/bcrypt"
 	"github.com/langkebo/PdsTz1/db"
+	"golang.org/x/crypto/bcrypt"
 )
 
 const (
-	jwtKeyFilename = "jwt.key"
-	authPassKey    = "auth.password_hash"
-	jwtTTL         = 7 * 24 * time.Hour
-	keyChars       = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+	jwtKeyFilename  = "jwt.key"
+	authPassKey     = "auth.password_hash"
+	authPwdVerKey   = "auth.password_version" // 改密后自增，旧 JWT 随之失效（P2-9）
+	serviceTokenKey = "service"               // 内部双写用的短时服务 token scope
+	jwtTTL          = 7 * 24 * time.Hour
+	serviceTokenTTL = 24 * time.Hour
+	keyChars        = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+
+	// 登录失败限流：同一 IP 10 分钟内连续失败 5 次后锁定 15 分钟（P2-9）。
+	loginFailWindow = 10 * time.Minute
+	loginMaxFails   = 5
+	loginLockTTL    = 15 * time.Minute
 
 	// 下限与 setup 页的前端校验一致——校验只放在前端等于没放，直接打 API 就能
 	// 绕过。上限是 bcrypt 的硬限制：超过 72 字节 GenerateFromPassword 会返回
@@ -84,30 +93,172 @@ func loadOrCreateJWTKey(keyDir, dataDir string) ([]byte, error) {
 	return buf, nil
 }
 
+// authClaims 在标准 JWT 之上携带口令版本与会话类型（P2-9）。
+type authClaims struct {
+	PwdVer int64  `json:"pwd_ver,omitempty"`
+	Scope  string `json:"scope,omitempty"`
+	jwt.RegisteredClaims
+}
+
 // signJWT issues a 7-day HS256 token for user PdsTz.
 func signJWT(key []byte) (string, error) {
 	return signJWTWithTTL(key, jwtTTL)
 }
 
 // signJWTWithTTL issues an HS256 token for user PdsTz valid for ttl.
-// Used for long-lived internal service tokens (e.g. MCP dual-write hooks).
 func signJWTWithTTL(key []byte, ttl time.Duration) (string, error) {
-	return jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
-		Subject:   "PdsTz",
-		ExpiresAt: jwt.NewNumericDate(time.Now().Add(ttl)),
-		IssuedAt:  jwt.NewNumericDate(time.Now()),
+	return signAuthJWT(key, 0, "", ttl)
+}
+
+func signAuthJWT(key []byte, pwdVer int64, scope string, ttl time.Duration) (string, error) {
+	return jwt.NewWithClaims(jwt.SigningMethodHS256, authClaims{
+		PwdVer: pwdVer,
+		Scope:  scope,
+		RegisteredClaims: jwt.RegisteredClaims{
+			Subject:   "PdsTz",
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(ttl)),
+			IssuedAt:  jwt.NewNumericDate(time.Now()),
+		},
 	}).SignedString(key)
 }
 
-// verifyJWT returns true when tokenStr is a valid, non-expired HS256 token.
-func verifyJWT(tokenStr string, key []byte) bool {
-	t, err := jwt.Parse(tokenStr, func(t *jwt.Token) (any, error) {
+func parseAuthClaims(tokenStr string, key []byte) (*authClaims, bool) {
+	claims := &authClaims{}
+	t, err := jwt.ParseWithClaims(tokenStr, claims, func(t *jwt.Token) (any, error) {
 		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, fmt.Errorf("unexpected signing method")
 		}
 		return key, nil
 	})
-	return err == nil && t.Valid
+	if err != nil || !t.Valid {
+		return nil, false
+	}
+	return claims, true
+}
+
+// verifyJWT returns true when tokenStr is a valid, non-expired HS256 token.
+// 仅校验签名与有效期；是否随改密失效由 verifyAuthToken 结合 pwd_ver 判断。
+func verifyJWT(tokenStr string, key []byte) bool {
+	_, ok := parseAuthClaims(tokenStr, key)
+	return ok
+}
+
+// authPasswordVersion 读取当前口令版本；未设置时为 0，兼容升级前已签发的旧 token。
+func (s *Server) authPasswordVersion() (int64, error) {
+	if s == nil || s.m == nil || s.m.pg == nil {
+		return 0, nil
+	}
+	v, ok, err := s.m.pg.GetSetting(authPwdVerKey)
+	if err != nil {
+		return 0, err
+	}
+	if !ok || strings.TrimSpace(v) == "" {
+		return 0, nil
+	}
+	n, perr := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+	if perr != nil {
+		return 0, nil
+	}
+	return n, nil
+}
+
+// bumpAuthPasswordVersion 将口令版本加一并落库，使所有旧 JWT 立即失效。
+func (s *Server) bumpAuthPasswordVersion(pg *db.DB) (int64, error) {
+	cur := int64(0)
+	if v, ok, err := pg.GetSetting(authPwdVerKey); err != nil {
+		return 0, err
+	} else if ok {
+		if n, e := strconv.ParseInt(strings.TrimSpace(v), 10, 64); e == nil {
+			cur = n
+		}
+	}
+	next := cur + 1
+	if err := pg.SetSetting(authPwdVerKey, strconv.FormatInt(next, 10)); err != nil {
+		return 0, err
+	}
+	return next, nil
+}
+
+// verifyAuthToken 在签名/有效期之外校验 pwd_ver：改密后旧 token 一律拒绝。
+func (s *Server) verifyAuthToken(tokenStr string) bool {
+	claims, ok := parseAuthClaims(tokenStr, s.jwtKey)
+	if !ok {
+		return false
+	}
+	ver, err := s.authPasswordVersion()
+	if err != nil {
+		return false
+	}
+	return claims.PwdVer == ver
+}
+
+type loginFailState struct {
+	fails       int
+	first       time.Time
+	lockedUntil time.Time
+}
+
+func (s *Server) authClock() time.Time {
+	if s.authNow != nil {
+		return s.authNow()
+	}
+	return time.Now()
+}
+
+// loginLockRemaining 返回该 key 剩余锁定时间；0 表示未锁定。
+func (s *Server) loginLockRemaining(key string) time.Duration {
+	now := s.authClock()
+	s.authLimitMu.Lock()
+	defer s.authLimitMu.Unlock()
+	st := s.authFails[key]
+	if st == nil {
+		return 0
+	}
+	if now.Before(st.lockedUntil) {
+		return st.lockedUntil.Sub(now)
+	}
+	if !st.first.IsZero() && now.Sub(st.first) > loginFailWindow {
+		delete(s.authFails, key)
+	}
+	return 0
+}
+
+// recordLoginFailure 记录一次失败；窗口内达到上限则锁定 loginLockTTL。
+func (s *Server) recordLoginFailure(key string) {
+	now := s.authClock()
+	s.authLimitMu.Lock()
+	defer s.authLimitMu.Unlock()
+	if s.authFails == nil {
+		s.authFails = map[string]*loginFailState{}
+	}
+	// 防止异常流量把 map 撑大：超过阈值时顺手清理已过期条目。
+	if len(s.authFails) > 256 {
+		for k, v := range s.authFails {
+			if now.After(v.lockedUntil) && now.Sub(v.first) > loginFailWindow {
+				delete(s.authFails, k)
+			}
+		}
+	}
+	st := s.authFails[key]
+	if st == nil || (!st.first.IsZero() && now.Sub(st.first) > loginFailWindow) {
+		st = &loginFailState{}
+		s.authFails[key] = st
+	}
+	if st.first.IsZero() {
+		st.first = now
+	}
+	st.fails++
+	if st.fails >= loginMaxFails {
+		st.lockedUntil = now.Add(loginLockTTL)
+		st.fails = 0
+		st.first = now
+	}
+}
+
+func (s *Server) clearLoginFailures(key string) {
+	s.authLimitMu.Lock()
+	defer s.authLimitMu.Unlock()
+	delete(s.authFails, key)
 }
 
 // extractToken reads the JWT from Authorization: Bearer header,
@@ -136,7 +287,7 @@ func (s *Server) requireAuth(h http.Handler) http.Handler {
 			writeProductError(w, 401, "unauthorized", "未授权", nil)
 			return
 		}
-		if !verifyJWT(tok, s.jwtKey) {
+		if !s.verifyAuthToken(tok) {
 			writeProductError(w, 401, "token_expired", "token 无效或已过期", nil)
 			return
 		}
@@ -206,9 +357,13 @@ func (s *Server) authInit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auditEvent(r.Context(), db.AuditEventInput{Category: "认证", Action: "初始化密码", Message: "首次设置登录密码", Result: "success", Actor: "PdsTz", IP: clientIP(r)})
-	// 首次设密成功：把双写凭据写到 pentrack 的 .drt_config.json，让 MCP 双写立即可用。
-	s.syncDualWriteConfig(req.Password)
-	tok, err := signJWT(s.jwtKey)
+	if err := pg.SetSetting(authPwdVerKey, "1"); err != nil {
+		log.Printf("[auth] 初始化口令版本失败: %v", err)
+	}
+	// 首次设密成功：把双写服务 token 写到 pentrack 的 .drt_config.json，让 MCP 双写立即可用。
+	s.syncDualWriteConfig()
+	ver, _ := s.authPasswordVersion()
+	tok, err := signAuthJWT(s.jwtKey, ver, "session", jwtTTL)
 	if err != nil {
 		writeProductError(w, 500, "token_failed", "token 生成失败", nil)
 		return
@@ -224,7 +379,7 @@ func (s *Server) authChangePassword(w http.ResponseWriter, r *http.Request) {
 	if pg == nil {
 		return
 	}
-	if !verifyJWT(extractToken(r), s.jwtKey) {
+	if !s.verifyAuthToken(extractToken(r)) {
 		writeProductError(w, 401, "unauthorized", "未授权", nil)
 		return
 	}
@@ -267,16 +422,39 @@ func (s *Server) authChangePassword(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, 500, "save_failed", "保存失败: "+err.Error(), nil)
 		return
 	}
+	// 口令版本 +1：之前签发的所有 JWT 立即失效（必须重新登录）。
+	ver, verr := s.bumpAuthPasswordVersion(pg)
+	if verr != nil {
+		log.Printf("[auth] 更新口令版本失败: %v", verr)
+		writeProductError(w, 500, "save_failed", "保存失败: "+verr.Error(), nil)
+		return
+	}
 	s.auditEvent(r.Context(), db.AuditEventInput{Category: "认证", Action: "修改密码", Message: "修改登录密码", Result: "success", Actor: "PdsTz", IP: clientIP(r)})
-	// 改密成功：同步双写凭据（否则 MCP 双写仍用旧口令，401 后静默跳过）。
-	s.syncDualWriteConfig(req.NewPassword)
-	writeJSON(w, 200, map[string]any{"ok": true})
+	// 改密成功：重签短时服务 token 同步到双写配置。
+	s.syncDualWriteConfig()
+	// 为当前会话返回新 token；旧 token 因 pwd_ver 不匹配已失效。
+	newTok, err := signAuthJWT(s.jwtKey, ver, "session", jwtTTL)
+	if err != nil {
+		writeProductError(w, 500, "token_failed", "token 生成失败", nil)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true, "token": newTok})
 }
 
 // POST /api/auth/login — validates username/password and returns a JWT.
 func (s *Server) authLogin(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
 	if pg == nil {
+		return
+	}
+	limitKey := "ip:" + clientIP(r)
+	if d := s.loginLockRemaining(limitKey); d > 0 {
+		sec := int(d.Seconds())
+		if sec < 1 {
+			sec = 1
+		}
+		w.Header().Set("Retry-After", strconv.Itoa(sec))
+		writeProductError(w, 429, "too_many_attempts", "登录失败次数过多，请稍后再试", nil)
 		return
 	}
 	var req struct {
@@ -288,6 +466,7 @@ func (s *Server) authLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Username != "PdsTz" {
+		s.recordLoginFailure(limitKey)
 		s.auditEvent(r.Context(), db.AuditEventInput{Category: "认证", Action: "登录", Message: "登录失败：用户名不存在", Result: "failed", Actor: req.Username, IP: clientIP(r)})
 		writeProductError(w, 401, "invalid_credentials", "用户名或密码错误", nil)
 		return
@@ -302,14 +481,17 @@ func (s *Server) authLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.Password)); err != nil {
+		s.recordLoginFailure(limitKey)
 		s.auditEvent(r.Context(), db.AuditEventInput{Category: "认证", Action: "登录", Message: "登录失败：密码错误", Result: "failed", Actor: req.Username, IP: clientIP(r)})
 		writeProductError(w, 401, "invalid_credentials", "用户名或密码错误", nil)
 		return
 	}
+	s.clearLoginFailures(limitKey)
 	s.auditEvent(r.Context(), db.AuditEventInput{Category: "认证", Action: "登录", Message: "登录成功", Result: "success", Actor: req.Username, IP: clientIP(r)})
-	// 登录成功：顺带同步双写凭据（覆盖「设置密码早于本功能」的老库）。
-	s.syncDualWriteConfig(req.Password)
-	tok, err := signJWT(s.jwtKey)
+	// 登录成功：顺带同步双写配置（覆盖「设置密码早于本功能」的老库）。
+	s.syncDualWriteConfig()
+	ver, _ := s.authPasswordVersion()
+	tok, err := signAuthJWT(s.jwtKey, ver, "session", jwtTTL)
 	if err != nil {
 		writeProductError(w, 500, "token_failed", "token 生成失败", nil)
 		return

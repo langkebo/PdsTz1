@@ -4,7 +4,7 @@ description: "处理 Excel 与 CSV 时用:创建、读取、编辑 .xlsx,含『�
 version: 1.0.0
 author: Anthropic (adapted by Nous Research)
 license: Proprietary. LICENSE.txt has complete terms
-platforms: [linux, macos, windows]
+platforms: [linux]
 metadata:
   hermes:
     tags: [Excel, XLSX, Spreadsheets, Office, Productivity]

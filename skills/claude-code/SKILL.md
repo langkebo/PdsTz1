@@ -4,7 +4,7 @@ description: "编排 Claude Code CLI 完成编码任务(改功能、开 PR)时�
 version: 2.2.1
 author: Hermes Agent + Teknium
 license: MIT
-platforms: [linux, macos, windows]
+platforms: [linux]
 metadata:
   hermes:
     tags: [Coding-Agent, Claude, Anthropic, Code-Review, Refactoring, PTY, Automation]

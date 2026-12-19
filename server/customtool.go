@@ -546,6 +546,8 @@ func (s *Server) runHTTPTool(ctx context.Context, execRaw json.RawMessage, param
 	client := &http.Client{Timeout: timeoutOr(spec.TimeoutMs, 30000)}
 	if tr := s.httpProxyTransport(spec); tr != nil {
 		client.Transport = tr
+		// 每次调用新建的 Transport 必须回收空闲连接，避免长任务 FD/goroutine 泄漏。
+		defer tr.CloseIdleConnections()
 	} else {
 		client.Transport = netguard.Transport()
 	}

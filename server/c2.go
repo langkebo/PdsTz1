@@ -278,16 +278,25 @@ func (b *vshellBackend) Status() DesShellStatus {
 func (b *vshellBackend) Start() DesShellStatus {
 	b.ensureProxy()
 	b.mu.Lock()
-	defer b.mu.Unlock()
 	host, port := vshellAddr()
 	if tcpPortOpen(host, port) {
 		b.lastErr = ""
-		return b.statusLocked()
+		st := b.statusLocked()
+		b.mu.Unlock()
+		return st
+	}
+	// 已由本进程拉起且仍在运行：避免并发/重复调用再起第二个进程。
+	if b.cmd != nil && b.pid > 0 && processAlive(b.pid) {
+		st := b.statusLocked()
+		b.mu.Unlock()
+		return st
 	}
 	exe := vshellExe()
 	if exe == "" {
 		b.lastErr = "未找到 vshell 可执行文件（可用 PdsTz_VSHELL_BIN 指定）"
-		return b.statusLocked()
+		st := b.statusLocked()
+		b.mu.Unlock()
+		return st
 	}
 	args := vshellLaunchArgs(host, port)
 	cmd := exec.Command(exe, args...)
@@ -298,50 +307,68 @@ func (b *vshellBackend) Start() DesShellStatus {
 	}
 	if err := cmd.Start(); err != nil {
 		b.lastErr = "启动 vshell 失败: " + err.Error()
-		return b.statusLocked()
+		st := b.statusLocked()
+		b.mu.Unlock()
+		return st
 	}
 	b.cmd = cmd
 	b.pid = cmd.Process.Pid
 	b.lastErr = ""
-	log.Printf("[c2] 已拉起 vshell pid=%d exe=%s port=%d", b.pid, exe, port)
+	pid := b.pid
+	log.Printf("[c2] 已拉起 vshell pid=%d exe=%s port=%d", pid, exe, port)
+	// 锁外等待进程退出，避免 cmd.Wait 回调再取 b.mu 造成自死锁。
 	exited := make(chan struct{})
 	go func() {
 		_ = cmd.Wait()
 		b.mu.Lock()
-		b.pid = 0
-		b.cmd = nil
+		if b.cmd == cmd {
+			b.pid = 0
+			b.cmd = nil
+		}
 		b.mu.Unlock()
 		close(exited)
 	}()
+	b.mu.Unlock()
+
 	// vshell 起得慢（实测 ~1-3s，DB 迁移/许可证校验），轮询等端口就绪（最多 15s）。
+	// 注意：等待期间不能持有 b.mu，否则 Status/Stop 会被阻塞 15s。
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
 		if tcpPortOpen(host, port) {
 			log.Printf("[c2] vshell 面板就绪: %s", vshellBaseURL())
-			return b.statusLocked()
+			return b.Status()
 		}
 		select {
 		case <-exited:
 			b.mu.Lock()
-			b.lastErr = "vshell 进程启动后立即退出（检查 conf/setting.conf 的 web_port/许可证）"
+			if b.cmd == cmd {
+				b.lastErr = "vshell 进程启动后立即退出（检查 conf/setting.conf 的 web_port/许可证）"
+			}
+			st := b.statusLocked()
 			b.mu.Unlock()
-			return b.statusLocked()
+			return st
 		case <-time.After(250 * time.Millisecond):
 		}
 	}
 	b.mu.Lock()
-	b.lastErr = "vshell 启动后 15s 内端口未就绪"
+	if b.cmd == cmd {
+		b.lastErr = "vshell 启动后 15s 内端口未就绪"
+	}
+	st := b.statusLocked()
 	b.mu.Unlock()
-	return b.statusLocked()
+	return st
 }
 
 // Stop 结束由本进程拉起的 vshell（不影响外部启动的实例）。
 func (b *vshellBackend) Stop() DesShellStatus {
 	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.cmd != nil && b.cmd.Process != nil && b.pid > 0 {
-		_ = b.cmd.Process.Kill()
-		log.Printf("[c2] 已停止 vshell pid=%d", b.pid)
+	cmd := b.cmd
+	pid := b.pid
+	b.mu.Unlock()
+
+	if cmd != nil && cmd.Process != nil && pid > 0 {
+		terminateChildProcess(cmd, pid)
+		log.Printf("[c2] 已停止 vshell pid=%d", pid)
 		// 等端口真正释放（≤3s），否则紧接着读状态仍会看到 running=true。
 		host, port := vshellAddr()
 		deadline := time.Now().Add(3 * time.Second)
@@ -349,10 +376,17 @@ func (b *vshellBackend) Stop() DesShellStatus {
 			time.Sleep(100 * time.Millisecond)
 		}
 	}
-	b.cmd = nil
-	b.pid = 0
+	b.mu.Lock()
+	if b.cmd == cmd {
+		b.cmd = nil
+		b.pid = 0
+	}
+	b.mu.Unlock()
 	b.closeProxy()
-	return b.statusLocked()
+	b.mu.Lock()
+	st := b.statusLocked()
+	b.mu.Unlock()
+	return st
 }
 
 // vshellLaunchArgs 返回拉起 vshell 的参数。

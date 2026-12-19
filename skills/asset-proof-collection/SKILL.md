@@ -9,7 +9,7 @@ description: >-
 
 # 资产发现报告方法论 (资产证明/违规发布互联网应用排查)
 
-> 来源: `C:\Users\<用户>\Desktop\HH\0825\vul\资产证明\` 下 36 份《资产发现报告》docx
+> 来源: `/root/Desktop/HH\0825\vul\资产证明\` 下 36 份《资产发现报告》docx
 > (2025-07 <客户集团><客户公司>·房亮 出品)。
 > 用途: ① 复刻同款资产发现流程 ② 生成同格式《资产发现报告》(附件3)。
 > 关联: `equity-supply-pentrack`(股权链落库) / `fofa-api` / `quake` / `infogather`(被动收集)。

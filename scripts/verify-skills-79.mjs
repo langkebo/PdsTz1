@@ -52,7 +52,7 @@ for (let i = 0; i < argv.length; i++) {
 const SRC = srcArg ? path.resolve(srcArg) : path.join(ROOT, 'components', 'skills');
 const STAGE = stageArg ? path.resolve(stageArg) : path.join(ROOT, 'output', 'pdstz');
 // 跨平台适配后（P3·5）的 447 文件基线；gen-manifest.mjs 会记录同一值
-const EXPECT_HASH = 'fbb96eb043481cd3c5c4cc38cce467f25dfb34a51d5695bb89ccd8bc5f88f4f1';
+const EXPECT_HASH = 'edc314e7114aa03e79c501ad5274e4c8ecc1e4462395fbfaf6154b97ca48e830';
 const REMOTE_HOST = ['47', '108', '214', '29'].join('.');
 const FORBIDDEN_MAIN = [
   'fetchSeedFromServer', 'verifySeedResponse', 'DSH_VAULT_SEED_HEX', 'DSH_VAULT_SEED_P0',

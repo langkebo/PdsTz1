@@ -4,7 +4,7 @@ description: "走 GitHub PR 全生命周期时用:建分支 → 提交 → 开 P
 version: 1.1.0
 author: Hermes Agent
 license: MIT
-platforms: [linux, macos, windows]
+platforms: [linux]
 metadata:
   hermes:
     tags: [GitHub, Pull-Requests, CI/CD, Git, Automation, Merge]

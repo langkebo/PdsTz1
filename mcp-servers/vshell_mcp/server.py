@@ -35,20 +35,11 @@ if str(_desshell_root) not in sys.path:
 
 
 def _ensure_deps():
-    """确保 httpx / mcp 可用；缺失则尝试自动安装（2026-09-19 加固）。
+    """检查 httpx / mcp 依赖是否就绪；缺失时给出明确安装指引。
 
-    为什么必须有（客户机实测风险）：
-        本文件原先**硬 import** `httpx` + `mcp.server.fastmcp`，没有任何兜底。
-        客户机若没装这两个包，MCP 子进程会直接 ImportError 崩溃 ——
-        而且是在 harness 侧表现为"工具列表里根本没有 desshell"，
-        排查方向容易被带偏（看起来像 MCP 配置没生效，实际是 import 挂了）。
-
-        同项目的 `workflow/mcp_server.py` 早有同款兜底，本文件缺失属遗漏。
-
-    取舍：自动 pip 安装需要联网，且首次会阻塞（最长 120s）。
-        内嵌 Python 运行时（resources/python）就位后，本函数通常**不会触发**
-        —— 依赖已随包铺好。它只是"没内嵌成功"时的最后一道保险。
-        装不上也不抛异常：让后面的 import 报出真实错误，比这里吞掉更可诊断。
+    Kali/Debian 的 Python 受 PEP 668 保护，import 期静默执行 `pip install`
+    既可能阻塞（最长 120s）也可能直接失败。依赖应由安装脚本按
+    requirements-linux.txt 预装，这里只做可诊断的提示，不联网、不阻塞。
     """
     missing = []
     try:
@@ -60,27 +51,13 @@ def _ensure_deps():
     except ImportError:
         missing.append("mcp")
 
-    if not missing:
-        return
-
-    pkgs = ["httpx", "mcp"]
-    # 先试国内镜像（合规内网更可能要这个），失败再试官方源
-    for args in (
-        ["-m", "pip", "install", "-i", "https://pypi.tuna.tsinghua.edu.cn/simple", *pkgs],
-        ["-m", "pip", "install", *pkgs],
-    ):
-        try:
-            rc = subprocess.call(
-                [sys.executable, *args],
-                timeout=120,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            if rc == 0:
-                break
-        except Exception:
-            # 超时/无网络/无 pip 都继续 —— 交给下面的 import 报真实错误
-            continue
+    if missing:
+        sys.stderr.write(
+            "[vshell-mcp] 缺少 Python 依赖: "
+            + ", ".join(missing)
+            + "；请先执行: python3 -m pip install -r requirements-linux.txt"
+            "（或创建虚拟环境 / 使用系统包管理器安装）\n"
+        )
 
 
 _ensure_deps()
@@ -92,7 +69,7 @@ from mcp.server.fastmcp import FastMCP
 # Config
 # ============================================================
 
-VSHELL_URL = os.environ.get("VSHELL_URL", "http://127.0.0.1:8080")
+VSHELL_URL = os.environ.get("VSHELL_URL", "http://127.0.0.1:8095")
 VSHELL_TOKEN = os.environ.get("VSHELL_TOKEN", "vshell-admin-token")
 # --- 认证三模式 (2026-08-22 合并正版 vshell 双头认证, 来源 Desktop/vshell-package) ---
 # 模式A 本地 DesShell: 只配 VSHELL_TOKEN → Authorization: Bearer <token>
@@ -671,6 +648,7 @@ async def _do_upload(task_id: str, client_id: int, local_path: str, remote_path:
             return
         fname = path.name
         dest = remote_path or fname
+        file_size = path.stat().st_size
         resp = await _upload_to_agent(client_id, local_path, dest)
 
         if not _resp_ok(resp):
@@ -681,16 +659,16 @@ async def _do_upload(task_id: str, client_id: int, local_path: str, remote_path:
         remote_size = None
         if resp.get("result") and isinstance(resp["result"], dict):
             remote_size = resp["result"].get("size")
-        if remote_size is None or int(remote_size) != len(file_data):
+        if remote_size is None or int(remote_size) != file_size:
             _upload_tasks[task_id].update({
                 "status": "fail",
-                "error": f"上传大小不一致（源 {len(file_data)} / 远程 {remote_size}），文件可能损坏",
+                "error": f"上传大小不一致（源 {file_size} / 远程 {remote_size}），文件可能损坏",
             })
             return
 
         _upload_tasks[task_id].update({
             "status": "done",
-            "size": len(file_data),
+            "size": file_size,
             "remote_path": dest,
             "msg": f"✅ 文件已上传到 agent #{client_id}\n  📁 本地: {local_path}\n  📁 远程: {dest}",
         })
@@ -858,11 +836,12 @@ async def vshell_deploy_tool(
 
     # 校验传输完整性：服务端返回的 size 必须与源文件一致，否则视为损坏不缓存
     # （修复：上传中断/损坏时标记已部署，会导致后续 wait_result 跳过上传执行损坏文件）
+    file_size = path.stat().st_size
     remote_size = None
     if upload_resp.get("result") and isinstance(upload_resp["result"], dict):
         remote_size = upload_resp["result"].get("size")
-    if remote_size is None or int(remote_size) != len(file_data):
-        return f"⚠️ 上传大小不一致（源 {len(file_data)} / 远程 {remote_size}），文件可能损坏，未标记已部署"
+    if remote_size is None or int(remote_size) != file_size:
+        return f"⚠️ 上传大小不一致（源 {file_size} / 远程 {remote_size}），文件可能损坏，未标记已部署"
 
     # 标记已部署（仅在上传完整校验通过后）
     _mark_file_deployed(local_path, exec_path)
@@ -984,8 +963,13 @@ async def vshell_tunnel_curl(
     if not state:
         return f"❌ 端口 {port} 没有活跃隧道，请先 vshell_start_socks5"
 
-    # Build curl command
-    cmd = ["curl", "-s", "-S", "--socks5", f"127.0.0.1:{port}", "-X", method, "--max-time", str(timeout)]
+    # Build curl command（异步子进程，避免阻塞 MCP 事件循环）
+    marker = "__PDSTZ_HTTP_CODE__:"
+    cmd = [
+        "curl", "-s", "-S", "--socks5", f"127.0.0.1:{port}",
+        "-X", method, "--max-time", str(timeout),
+        "-w", f"\n{marker}%{{http_code}}",
+    ]
 
     if headers:
         for line in headers.strip().split("\n"):
@@ -999,23 +983,44 @@ async def vshell_tunnel_curl(
     cmd.append(url)
 
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout + 5)
-        output = result.stdout or result.stderr
-        if not output:
-            output = "(无输出)"
-        status = f"exit_code={result.returncode}"
-        if result.returncode == 0 and result.stdout:
-            status = "200 OK"
-        elif result.returncode == 7:
-            status = "❌ 连接失败 (curl 7) — 目标不可达"
-        elif result.returncode == 28:
-            status = "⏱️ 超时 (curl 28)"
-
-        return f"=== 隧道请求结果 (port={port}, {method} {url}) ===\n{status}\n\n{output[:6000]}"
-    except subprocess.TimeoutExpired:
-        return f"⏱️ curl 超时 (>{timeout}s)"
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
     except FileNotFoundError:
         return "❌ curl 命令未找到，请安装 curl"
+
+    try:
+        raw_out, raw_err = await asyncio.wait_for(proc.communicate(), timeout=timeout + 5)
+    except asyncio.TimeoutError:
+        try:
+            proc.kill()
+            await proc.wait()
+        except Exception:
+            pass
+        return f"⏱️ curl 超时 (>{timeout}s)"
+
+    stdout = raw_out.decode("utf-8", errors="replace") if raw_out else ""
+    stderr = raw_err.decode("utf-8", errors="replace") if raw_err else ""
+    body, http_code = stdout, ""
+    idx = stdout.rfind(marker)
+    if idx >= 0:
+        body = stdout[:idx]
+        http_code = stdout[idx + len(marker):].strip()
+    body = body.rstrip("\n")
+
+    returncode = proc.returncode
+    if returncode == 0 and http_code and http_code != "000":
+        status = f"HTTP {http_code}"
+    elif returncode == 7:
+        status = "❌ 连接失败 (curl 7) — 目标不可达"
+    elif returncode == 28:
+        status = "⏱️ 超时 (curl 28)"
+    else:
+        status = f"exit_code={returncode} (http_code={http_code or 'n/a'})"
+    output = body or stderr or "(无输出)"
+    return f"=== 隧道请求结果 (port={port}, {method} {url}) ===\n{status}\n\n{output[:6000]}"
 
 
 @mcp.tool()
