@@ -7,6 +7,7 @@ import (
 	"log"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -79,6 +80,11 @@ func patchCheckAll(root, node string) []patchCheckResult {
 // patchCheckNodePath 找随包 node（<root>/resources/runtime/primary-runtime/dependencies/node/bin/node.exe）；
 // 找不到返回空（调用方回退 PATH 的 node）。
 func patchCheckNodePath(root string) string {
+	// 随包 node 是 Windows PE（node.exe），Linux 上 exec 会报 exec format error；
+	// 非 Windows 直接返回空，让 patchCheckAll 走 PATH 里的系统 node。
+	if runtime.GOOS != "windows" {
+		return ""
+	}
 	p := filepath.Join(root, "resources", "runtime", "primary-runtime", "dependencies", "node", "bin", "node.exe")
 	if fileExists(p) {
 		return p
@@ -89,6 +95,12 @@ func patchCheckNodePath(root string) string {
 // runPatchChecksAsync 在后台跑一遍补丁自检；不阻塞启动。结果打印日志并（可选）写进自检。
 func runPatchChecksAsync(root string) {
 	go func() {
+		// Linux/Kali：app.asar（DSH Electron 内核）不在本机，三个 patch-*.mjs 无对象；
+		// 跳过并记一行日志，避免启动日志刷三条 exec 失败/脚本缺失。
+		if runtime.GOOS != "windows" {
+			log.Printf("[patch-check] 跳过（Linux: 无 DSH app.asar，n/a）")
+			return
+		}
 		res := patchCheckAll(root, patchCheckNodePath(root))
 		var failed []string
 		for _, r := range res {

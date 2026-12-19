@@ -271,6 +271,12 @@ func (b *vshellBackend) Stop() DesShellStatus {
 	if b.cmd != nil && b.cmd.Process != nil && b.pid > 0 {
 		_ = b.cmd.Process.Kill()
 		log.Printf("[c2] 已停止 vshell pid=%d", b.pid)
+		// 等端口真正释放（≤3s），否则紧接着读状态仍会看到 running=true。
+		host, port := vshellAddr()
+		deadline := time.Now().Add(3 * time.Second)
+		for time.Now().Before(deadline) && tcpPortOpen(host, port) {
+			time.Sleep(100 * time.Millisecond)
+		}
 	}
 	b.cmd = nil
 	b.pid = 0

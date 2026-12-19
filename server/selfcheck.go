@@ -26,6 +26,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -89,6 +90,17 @@ func (s *Server) runSelfcheckAsync() {
 		s.selfcheck = newSelfcheckState()
 	}
 	go func() {
+		// Linux/Kali：DSH 内核（Electron PE）不在本机，不等 DSH 就绪，
+		// 直接跑「平台 n/a + C2 后端」自检（见 docs/跨平台兼容与C2替换方案 Phase 3）。
+		if runtime.GOOS != "windows" {
+			r := s.runSelfcheck()
+			log.Printf("[selfcheck] overall=%s (linux: DSH n/a)", r.Overall)
+			if r.Checks[c2SelfcheckKey].OK == false {
+				log.Printf("[selfcheck] %s: %s", c2SelfcheckKey, r.Checks[c2SelfcheckKey].Detail)
+			}
+			s.saveSelfcheck(r)
+			return
+		}
 		deadline := time.Now().Add(selfcheckWaitDSH)
 		for {
 			if st := s.dsh.status(); st.Running && st.URL != "" {
@@ -143,6 +155,9 @@ func (s *Server) runSelfcheck() *SelfcheckResult {
 		Overall: "skipped",
 		Checks:  map[string]SelfcheckItem{},
 	}
+	if runtime.GOOS != "windows" {
+		return s.runSelfcheckLinux(r)
+	}
 	home := config.DSHHome()
 	r.Checks["dsh_install"] = staticCheckDSHInstall(home)
 	r.Checks["asar_patches"] = staticCheckAsarPatches(home)
@@ -178,6 +193,54 @@ func (s *Server) runSelfcheck() *SelfcheckResult {
 	}
 	s.saveSelfcheck(r)
 	return r
+}
+
+// c2SelfcheckKey 是自检里 C2 后端检查项的键名。
+const c2SelfcheckKey = "c2_backend"
+
+// linuxSelfcheckNAKeys 是 Windows/DSH 专属的静态检查项，Linux 上标记为 n/a。
+var linuxSelfcheckNAKeys = []string{
+	"dsh_install", "asar_patches", "dsbot_dsh030",
+	"seed", "seed_drift", "vendor_tgz", "pentest_dsh030",
+}
+
+// runSelfcheckLinux 是 Linux(Kali) 上的自检：DSH/asar 等 Windows 专属项标 n/a(ok)，
+// 只对真实可用的 C2 后端（vshell/deshell）做检查并据此给 overall。
+func (s *Server) runSelfcheckLinux(r *SelfcheckResult) *SelfcheckResult {
+	na := SelfcheckItem{OK: true, Detail: "n/a (Linux: DSH 内核不在本机)"}
+	for _, k := range linuxSelfcheckNAKeys {
+		r.Checks[k] = na
+	}
+	r.DSH = na
+	r.Runner = na
+	r.Checks[c2SelfcheckKey] = staticCheckC2Backend(s.deshell)
+	r.Overall = "ok"
+	if !r.Checks[c2SelfcheckKey].OK {
+		r.Overall = "degraded"
+	}
+	r.Notes = append(r.Notes, "platform=linux")
+	s.saveSelfcheck(r)
+	return r
+}
+
+// staticCheckC2Backend 检查 C2 后端（Linux=vshell / Windows=DesShell）是否可用。
+func staticCheckC2Backend(b c2Backend) SelfcheckItem {
+	if b == nil {
+		return SelfcheckItem{OK: false, Detail: "C2 后端未初始化"}
+	}
+	st := b.Status()
+	name := b.Name()
+	if !st.Configured {
+		return SelfcheckItem{OK: false, Detail: fmt.Sprintf("C2 后端 %s 未配置（找不到可执行/面板地址）", name)}
+	}
+	if !st.Running {
+		d := fmt.Sprintf("C2 后端 %s 已配置但未运行（%s）", name, st.URL)
+		if st.Error != "" {
+			d += "；" + st.Error
+		}
+		return SelfcheckItem{OK: false, Detail: d}
+	}
+	return SelfcheckItem{OK: true, Detail: fmt.Sprintf("C2 后端 %s 运行中: %s", name, st.URL)}
 }
 
 // saveSelfcheck 把结果写入 dataDir/selfcheck.json（失败只记日志）并更新内存状态，

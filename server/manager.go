@@ -655,6 +655,7 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 		log.Printf("[proxy] local forwarder disabled: %v", ferr)
 	}
 	if proxyAddr != "" {
+		proxyAddr = pickFreeProxyAddr(proxyAddr)
 		tr, err := traffic.Open(filepath.Join(dir, "traffic"), proxyAddr)
 		if err != nil {
 			log.Printf("[traffic] disabled: %v", err)
