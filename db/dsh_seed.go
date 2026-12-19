@@ -112,14 +112,28 @@ func dshSeedEnv(name string) map[string]string {
 			"DESREDTEAM_SYNC":     "1",
 		}
 	case "vshell_mcp":
-		// DesShell C2 默认端口（server_winsvc.exe）。token 必须与面板启动参数 -t 一致
-		// （见 server/deshell.go 的 defaultDeshellToken）；用户可按需覆盖。
+		// C2 面板默认端口 :8095（Windows=DesShell server_winsvc.exe，Linux=vshell）。
+		// 认证按环境切换（见 mcp-servers/vshell_mcp/server.py 三模式）：
+		//   - 配了 PdsTz_VSHELL_USER（或 config deshell.vshell_user）→ 正版 vshell 双头
+		//     （VSHELL_USER/VSHELL_PASS：POST /api/login 拿 JWT + Basic）；
+		//   - 否则 → 本地 DesShell Bearer（VSHELL_TOKEN，须与 server_winsvc -t 一致）。
+		url := strings.TrimRight(strings.TrimSpace(config.VshellURL()), "/")
+		if url == "" {
+			url = "http://127.0.0.1:8095"
+		}
+		if user := config.VshellUser(); user != "" {
+			return map[string]string{
+				"VSHELL_URL":  url,
+				"VSHELL_USER": user,
+				"VSHELL_PASS": config.VshellPass(),
+			}
+		}
 		token := strings.TrimSpace(os.Getenv("PdsTz_DESHELL_TOKEN"))
 		if token == "" {
 			token = "des-redteam-2026"
 		}
 		return map[string]string{
-			"VSHELL_URL":   "http://127.0.0.1:8095",
+			"VSHELL_URL":   url,
 			"VSHELL_TOKEN": token,
 		}
 	}

@@ -41,11 +41,22 @@ type DSH struct {
 
 // DesShell 是 DesShell（C2，server_winsvc.exe）的接入配置。
 // 留空时按环境变量 PdsTz_DESHELL_HOME > <DSH home>/c2 > <BaseDir>/c2 > 自动探测。
+//
+// 跨平台（docs/跨平台兼容与C2替换方案-2026-12-19.md）：
+//   - Windows 用 DesShell（server_winsvc.exe）；Linux/Kali 用 vshell 替代。
+//   - backend/URL/账号可在此配置（env 优先）：env PdsTz_C2_BACKEND / PdsTz_VSHELL_*。
 type DesShell struct {
 	// Home 是 DesShell 运行目录（含 server_winsvc.exe 与 www/）。为空表示自动探测。
 	Home string `json:"home"`
 	// AutoStart 为 true 时，后端启动后自动拉起 C2 面板（默认 false：手动/点按钮）。
 	AutoStart bool `json:"auto_start"`
+	// Backend 选择 C2 后端：auto（默认，按平台探测）| deshell | vshell。
+	Backend string `json:"backend,omitempty"`
+	// VshellURL 是 vshell 面板根地址（如 http://127.0.0.1:8095）。为空按端口推导。
+	VshellURL string `json:"vshell_url,omitempty"`
+	// VshellUser/VshellPass 是 vshell 登录账号（vshell_mcp 双头认证用）。
+	VshellUser string `json:"vshell_user,omitempty"`
+	VshellPass string `json:"vshell_pass,omitempty"`
 }
 
 // Config is the on-disk config file shape.
@@ -254,6 +265,40 @@ func DesShellAutoStart() bool {
 		return parseBool(v)
 	}
 	return Load().DesShell.AutoStart
+}
+
+// C2Backend 返回 C2 后端选择：auto | deshell | vshell。
+//
+//	env PdsTz_C2_BACKEND > config file (deshell.backend) > ""（auto）
+func C2Backend() string {
+	if v := strings.ToLower(strings.TrimSpace(os.Getenv("PdsTz_C2_BACKEND"))); v != "" {
+		return v
+	}
+	return strings.ToLower(strings.TrimSpace(Load().DesShell.Backend))
+}
+
+// VshellURL 返回 vshell 面板地址：env PdsTz_VSHELL_URL > config deshell.vshell_url > ""。
+func VshellURL() string {
+	if v := strings.TrimSpace(os.Getenv("PdsTz_VSHELL_URL")); v != "" {
+		return v
+	}
+	return strings.TrimSpace(Load().DesShell.VshellURL)
+}
+
+// VshellUser 返回 vshell 登录用户名：env PdsTz_VSHELL_USER > config deshell.vshell_user > ""。
+func VshellUser() string {
+	if v := strings.TrimSpace(os.Getenv("PdsTz_VSHELL_USER")); v != "" {
+		return v
+	}
+	return strings.TrimSpace(Load().DesShell.VshellUser)
+}
+
+// VshellPass 返回 vshell 登录密码：env PdsTz_VSHELL_PASS > config deshell.vshell_pass > ""。
+func VshellPass() string {
+	if v := os.Getenv("PdsTz_VSHELL_PASS"); v != "" {
+		return v
+	}
+	return Load().DesShell.VshellPass
 }
 
 func parseBool(v string) bool {

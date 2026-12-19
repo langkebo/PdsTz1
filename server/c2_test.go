@@ -3,12 +3,20 @@ package server
 import (
 	"net"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"testing"
 )
 
+// isolateConfig 让 config.Load() 读不到真实 config.json（避免本机 vshell_url 影响断言）。
+func isolateConfig(t *testing.T) {
+	t.Helper()
+	t.Setenv("PdsTz_CONFIG", filepath.Join(t.TempDir(), "absent.json"))
+}
+
 func TestC2BackendForEnvOverride(t *testing.T) {
+	isolateConfig(t)
 	t.Setenv("PdsTz_C2_BACKEND", "vshell")
 	if got := c2BackendFor().Name(); got != "vshell" {
 		t.Fatalf("Name() = %q, want vshell", got)
@@ -37,6 +45,7 @@ func TestVshellAddrDefaults(t *testing.T) {
 }
 
 func TestVshellBackendStatusNotConfigured(t *testing.T) {
+	isolateConfig(t)
 	// 取一个刚释放的本地端口，避免本机恰好监听 8095（Windows 上 DesShell 常驻）
 	// 导致 vshellConfigured() 误判为已配置。
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -75,6 +84,7 @@ func TestVshellExeFromEnv(t *testing.T) {
 }
 
 func TestVshellBackendConfiguredByURL(t *testing.T) {
+	isolateConfig(t)
 	t.Setenv("PdsTz_VSHELL_BIN", "")
 	t.Setenv("PdsTz_VSHELL_URL", "http://127.0.0.1:18095")
 	b := &vshellBackend{}
@@ -91,6 +101,7 @@ func TestC2BackendAutoLinuxPrefersVshell(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Linux-only behavior (PE not executable)")
 	}
+	isolateConfig(t)
 	t.Setenv("PdsTz_C2_BACKEND", "")
 	t.Setenv("PdsTz_VSHELL_URL", "http://127.0.0.1:18095")
 	if got := c2BackendFor().Name(); got != "vshell" {
@@ -99,11 +110,12 @@ func TestC2BackendAutoLinuxPrefersVshell(t *testing.T) {
 }
 
 func TestVshellLaunchArgs(t *testing.T) {
+	// vshell 4.9.3 无命令行参数（端口/账号读 cwd 的 conf/setting.conf）→ 默认空。
 	t.Setenv("PdsTz_VSHELL_ARGS", "")
-	args := vshellLaunchArgs("127.0.0.1", 8095)
-	if len(args) != 2 || args[0] != "--port" || args[1] != "8095" {
-		t.Fatalf("args = %v, want [--port 8095]", args)
+	if args := vshellLaunchArgs("127.0.0.1", 8095); len(args) != 0 {
+		t.Fatalf("args = %v, want empty (vshell reads conf/setting.conf)", args)
 	}
+	// env 覆盖仍生效（旧版/自定义启动方式）。
 	t.Setenv("PdsTz_VSHELL_ARGS", "--port 19095 --host 0.0.0.0")
 	if args := vshellLaunchArgs("127.0.0.1", 8095); len(args) != 4 {
 		t.Fatalf("env override args = %v, want 4 fields", args)

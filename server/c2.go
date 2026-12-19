@@ -10,6 +10,9 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
+
+	"github.com/langkebo/PdsTz1/config"
 )
 
 // ============================================================================
@@ -42,7 +45,7 @@ type c2Backend interface {
 
 // c2BackendFor 按「环境变量 → 自动探测」选定 C2 后端。
 func c2BackendFor() c2Backend {
-	if v := strings.ToLower(strings.TrimSpace(os.Getenv("PdsTz_C2_BACKEND"))); v != "" {
+	if v := config.C2Backend(); v != "" {
 		switch v {
 		case "vshell":
 			return &vshellBackend{}
@@ -76,7 +79,7 @@ func deshellExecutable() bool {
 
 // vshellConfigured 判断 vshell 是否可用：配置了地址/可执行，或端口已在听。
 func vshellConfigured() bool {
-	if v := strings.TrimSpace(os.Getenv("PdsTz_VSHELL_URL")); v != "" {
+	if config.VshellURL() != "" {
 		return true
 	}
 	if exe := vshellExe(); exe != "" {
@@ -92,7 +95,7 @@ func vshellConfigured() bool {
 //
 // 默认端口与 DesShell 对齐（:8095）——同机只起一个 C2，二者互斥。
 func vshellAddr() (string, int) {
-	raw := strings.TrimSpace(os.Getenv("PdsTz_VSHELL_URL"))
+	raw := strings.TrimSpace(config.VshellURL())
 	if raw != "" {
 		if u, err := url.Parse(raw); err == nil {
 			h := u.Hostname()
@@ -117,7 +120,7 @@ func vshellAddr() (string, int) {
 
 // vshellBaseURL 返回 vshell 面板根地址（去掉尾部斜杠）。
 func vshellBaseURL() string {
-	if raw := strings.TrimRight(strings.TrimSpace(os.Getenv("PdsTz_VSHELL_URL")), "/"); raw != "" {
+	if raw := strings.TrimRight(strings.TrimSpace(config.VshellURL()), "/"); raw != "" {
 		return raw
 	}
 	host, port := vshellAddr()
@@ -173,7 +176,7 @@ func (b *vshellBackend) statusLocked() DesShellStatus {
 	exe := vshellExe()
 	st := DesShellStatus{
 		// 配置了 vshell 地址（PdsTz_VSHELL_URL）也算「已配置」——服务可能稍后启动。
-		Configured: exe != "" || tcpPortOpen(host, port) || strings.TrimSpace(os.Getenv("PdsTz_VSHELL_URL")) != "",
+		Configured: exe != "" || tcpPortOpen(host, port) || config.VshellURL() != "",
 		URL:        base,
 		Token:      token,
 		Port:       port,
@@ -183,7 +186,9 @@ func (b *vshellBackend) statusLocked() DesShellStatus {
 	}
 	st.Running = tcpPortOpen(host, port)
 	if st.Running {
-		st.SSOURL = deshellSSOURL(base, token)
+		// vshell 面板没有 DesShell 的 `#/loginSSO/<token>` 免登录路由，
+		// 直接给面板根地址（前端 iframe 会落在 vshell 自己的登录页）。
+		st.SSOURL = base + "/"
 	}
 	return st
 }
@@ -196,6 +201,10 @@ func (b *vshellBackend) Status() DesShellStatus {
 }
 
 // Start 拉起 vshell（若已在跑则直接返回状态）。
+//
+// 实测 vshell 4.9.x 不接受 `--port` 之类的命令行参数：端口/账号都从
+// 运行目录的 `conf/setting.conf` 读取（web_port/web_username/web_password），
+// 所以这里默认无参数启动，cwd 设为可执行文件所在目录（即 c2-vshell/）。
 func (b *vshellBackend) Start() DesShellStatus {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -224,13 +233,34 @@ func (b *vshellBackend) Start() DesShellStatus {
 	b.pid = cmd.Process.Pid
 	b.lastErr = ""
 	log.Printf("[c2] 已拉起 vshell pid=%d exe=%s port=%d", b.pid, exe, port)
+	exited := make(chan struct{})
 	go func() {
 		_ = cmd.Wait()
 		b.mu.Lock()
 		b.pid = 0
 		b.cmd = nil
 		b.mu.Unlock()
+		close(exited)
 	}()
+	// vshell 起得慢（实测 ~1-3s，DB 迁移/许可证校验），轮询等端口就绪（最多 15s）。
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		if tcpPortOpen(host, port) {
+			log.Printf("[c2] vshell 面板就绪: %s", vshellBaseURL())
+			return b.statusLocked()
+		}
+		select {
+		case <-exited:
+			b.mu.Lock()
+			b.lastErr = "vshell 进程启动后立即退出（检查 conf/setting.conf 的 web_port/许可证）"
+			b.mu.Unlock()
+			return b.statusLocked()
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
+	b.mu.Lock()
+	b.lastErr = "vshell 启动后 15s 内端口未就绪"
+	b.mu.Unlock()
 	return b.statusLocked()
 }
 
@@ -247,15 +277,14 @@ func (b *vshellBackend) Stop() DesShellStatus {
 	return b.statusLocked()
 }
 
-// vshellLaunchArgs 返回拉起 vshell 的参数。vshell 的参数约定不固定，
-// 可用 env PdsTz_VSHELL_ARGS 覆盖（空格分隔）；默认用 --port <port>。
+// vshellLaunchArgs 返回拉起 vshell 的参数。
+//
+// 实测 vshell 4.9.3 无命令行参数：端口/账号在运行目录 `conf/setting.conf`
+// （web_port/web_username/web_password），因此默认空参数；需要额外参数时用
+// env PdsTz_VSHELL_ARGS（空格分隔）覆盖。
 func vshellLaunchArgs(host string, port int) []string {
 	if raw := strings.TrimSpace(os.Getenv("PdsTz_VSHELL_ARGS")); raw != "" {
 		return strings.Fields(raw)
 	}
-	args := []string{"--port", strconv.Itoa(port)}
-	if host != "" && host != "127.0.0.1" {
-		args = append(args, "--host", host)
-	}
-	return args
+	return nil
 }
