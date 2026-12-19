@@ -1,0 +1,225 @@
+#!/usr/bin/env node
+// dsh-host.mjs — 在 Linux(Kali) 上以纯 Node 方式拉起 DSH 0.3.0 desktop host。
+//
+// 背景（docs/跨平台兼容与C2替换方案-2026-12-19.md Phase 4）：
+//   Windows 上 DSH 内核是 Electron 应用（PdsTzTeam.exe），由 Electron 主进程用
+//   utilityProcess 拉起 `@deepseek-ai/dsh-desktop-host/lib/index.js`，并通过
+//   IPC 完成两步握手：
+//     1) host 发 {type:"starting"} → 父进程回 {type:"desktop-auth", secret}（43 字符 base64url）
+//     2) host 发 {type:"ready", url, injections} → 父进程拿 url/端口
+//   host 内 canPublish() 要求 process.connected（有 IPC 通道），所以直接 `node index.js`
+//   会静默退出 0。本脚本就是 Electron 主进程的最小替代：
+//     - 用 node:child_process spawn(..., stdio:[...,'ipc']) 建立 IPC；
+//     - 回 desktop-auth secret（随机生成，仅本机内存）；
+//     - 收到 ready 后把 {url, port, pid, ts} 原子写入 data/dsh-linux.json 并同步 data/dsh-port.json。
+//
+// 运行时来源：scripts/dsh-linux/extract_asar.py 从 resources/app.asar 抽出 dsh/ 子树到
+// <root>/dsh-linux（含 node_modules/@deepseek-ai/dsh-desktop-host）。
+//
+// 用法（后端 server/dsh.go 在非 Windows 平台会这样拉起）：
+//   node <root>/scripts/dsh-linux/dsh-host.mjs
+// 可用环境变量覆盖：
+//   PdsTz_DSH_ROOT       项目根（默认脚本上两级）
+//   PdsTz_DSH_RUNTIME    抽出的运行时目录（默认 <root>/dsh-linux）
+//   PdsTz_DSH_HOME       DSH_HOME（默认 <root>/dsh-home）
+//   PdsTz_DSH_PRIMARY    primary-runtime 目录（默认 <root>/resources/runtime/primary-runtime）
+//   PdsTz_DSH_DRT_URL    回连地址（默认 http://127.0.0.1:${PdsTz_PORT:-8787}）
+//   PdsTz_DATA_DIR       数据目录（默认 <root>/data）
+
+import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { delimiter, dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = resolve(process.env.PdsTz_DSH_ROOT || join(here, "..", ".."));
+const runtimeDir = resolve(process.env.PdsTz_DSH_RUNTIME || join(root, "dsh-linux"));
+const dshHome = resolve(process.env.PdsTz_DSH_HOME || join(root, "dsh-home"));
+const profileDir = join(dshHome, "profiles", "desktop");
+const primaryRuntime = resolve(
+  process.env.PdsTz_DSH_PRIMARY || join(root, "resources", "runtime", "primary-runtime"),
+);
+const dataDir = resolve(process.env.PdsTz_DATA_DIR || join(root, "data"));
+const stateFile = join(dataDir, "dsh-linux.json");
+const portFile = join(dataDir, "dsh-port.json");
+const logFile = join(dataDir, "dsh-host.log");
+
+const entry = join(
+  runtimeDir,
+  "node_modules",
+  "@deepseek-ai",
+  "dsh-desktop-host",
+  "lib",
+  "index.js",
+);
+const pnpmEntry = join(primaryRuntime, "dependencies", "pnpm", "bin", "pnpm.mjs");
+
+function log(tag, msg) {
+  const line = `[${new Date().toISOString()}] [${tag}] ${msg}`;
+  try {
+    mkdirSync(dataDir, { recursive: true });
+    appendFileSync(logFile, line + "\n");
+  } catch {
+    /* 日志失败不阻断 */
+  }
+  if (tag === "fatal" || tag === "warn") console.error(line);
+}
+
+function writeJSONAtomic(file, obj) {
+  try {
+    mkdirSync(dirname(file), { recursive: true });
+    const tmp = `${file}.tmp-${process.pid}`;
+    writeFileSync(tmp, JSON.stringify(obj, null, 2));
+    renameSync(tmp, file);
+  } catch (e) {
+    log("warn", `写 ${file} 失败: ${e?.message || e}`);
+  }
+}
+
+function fail(msg, code = 1) {
+  log("fatal", msg);
+  try {
+    rmSync(stateFile, { force: true });
+  } catch {}
+  process.exit(code);
+}
+
+if (!existsSync(entry)) {
+  fail(
+    `未找到 DSH desktop host 入口: ${entry}\n` +
+      `请先运行: python3 scripts/dsh-linux/extract_asar.py resources dsh-linux`,
+  );
+}
+if (!existsSync(profileDir)) {
+  fail(`未找到 DSH profile 目录: ${profileDir}`);
+}
+
+// 组装子进程环境：与 Electron 主进程 desktopNodeEnvironment + HOST env 对齐。
+const env = { ...process.env };
+delete env.ELECTRON_RUN_AS_NODE;
+env.DSH_HOME = dshHome;
+env.DSH_DESKTOP_NODE_EXECUTABLE = process.execPath;
+env.DSH_PRIMARY_RUNTIME = primaryRuntime;
+env.DSH_PYTHON = process.env.DSH_PYTHON || "python3";
+env.DSH_PENTRACK_DIR = (process.env.DSH_PENTRACK_DIR || join(root, "resources", "pentrack"))
+  .replace(/\\/g, "/");
+env.DSH_PENTRACK_DB = (
+  process.env.DSH_PENTRACK_DB || join(dataDir, "dsh-linux", "pentrack.db")
+).replace(/\\/g, "/");
+env.DSH_PLATFORM_DB = (
+  process.env.DSH_PLATFORM_DB || join(dataDir, "dsh-linux", "conversations.db")
+).replace(/\\/g, "/");
+env.DSH_DRT_URL =
+  process.env.DSH_DRT_URL || `http://127.0.0.1:${process.env.PdsTz_PORT || "8787"}`;
+// pnpm 的 PATH 前置用系统 node 所在目录（随包 dependencies/node 是 Windows PE）。
+env.PATH = `${dirname(process.execPath)}${delimiter}${process.env.PATH || ""}`;
+
+const args = [
+  "--expose-internals",
+  entry,
+  runtimeDir, // argv[2] runtimeDir
+  profileDir, // argv[3] projectDir(profile)
+  primaryRuntime, // argv[4] primaryRuntime
+];
+if (existsSync(pnpmEntry)) {
+  args.push(pnpmEntry, dirname(process.execPath));
+}
+
+log("info", `拉起 DSH host: node ${args.join(" ")}`);
+const child = spawn(process.execPath, args, {
+  cwd: root,
+  env,
+  stdio: ["ignore", "pipe", "pipe", "ipc"],
+});
+
+const secret = randomBytes(32).toString("base64url"); // 43 字符 base64url
+let ready = false;
+let childExited = false;
+
+child.stdout?.setEncoding("utf8");
+child.stderr?.setEncoding("utf8");
+child.stdout?.on("data", (d) => log("out", String(d).trimEnd()));
+child.stderr?.on("data", (d) => log("err", String(d).trimEnd()));
+
+child.on("message", (msg) => {
+  if (typeof msg !== "object" || msg === null) return;
+  switch (msg.type) {
+    case "starting":
+      log("info", `host starting runId=${msg.runId}`);
+      try {
+        child.send({ type: "desktop-auth", secret });
+      } catch (e) {
+        fail(`发送 desktop-auth 失败: ${e?.message || e}`);
+      }
+      break;
+    case "ready": {
+      ready = true;
+      let port = 0;
+      try {
+        port = Number(new URL(msg.url).port || 0);
+      } catch {}
+      const st = {
+        url: msg.url,
+        port,
+        pid: child.pid,
+        launcherPid: process.pid,
+        src: "dsh-linux",
+        ts: Date.now(),
+      };
+      writeJSONAtomic(stateFile, st);
+      // 与 Windows Electron 的 publishHarnessPort 对齐：dsh-port.json 用 dataDir 桥文件
+      writeJSONAtomic(portFile, {
+        port: String(port),
+        src: "dsh-linux",
+        ts: Date.now(),
+        url: msg.url,
+      });
+      log("info", `host ready url=${msg.url} port=${port} pid=${child.pid}`);
+      break;
+    }
+    case "fatal":
+      log("fatal", `host fatal: ${msg.message}`);
+      break;
+    default:
+      break;
+  }
+});
+
+child.on("error", (e) => fail(`spawn DSH host 失败: ${e?.message || e}`));
+
+child.on("close", (code, signal) => {
+  childExited = true;
+  try {
+    rmSync(stateFile, { force: true });
+  } catch {}
+  log("info", `DSH host 退出 code=${code} signal=${signal} ready=${ready}`);
+  process.exit(code && code !== 0 ? code : 1);
+});
+
+function shutdown(sig) {
+  log("info", `收到 ${sig}，关闭 DSH host`);
+  try {
+    if (child.connected) child.send({ type: "shutdown" });
+  } catch {}
+  const t = setTimeout(() => {
+    try {
+      child.kill("SIGTERM");
+    } catch {}
+    setTimeout(() => {
+      try {
+        child.kill("SIGKILL");
+      } catch {}
+    }, 1500);
+  }, 6000);
+  t.unref?.();
+}
+process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () => shutdown("SIGINT"));

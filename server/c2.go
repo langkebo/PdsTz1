@@ -164,6 +164,12 @@ type vshellBackend struct {
 	cmd     *exec.Cmd
 	pid     int
 	lastErr string
+
+	// 免登录反向代理（Phase 4；见 vshell_proxy.go）。
+	proxyMu       sync.Mutex
+	proxy         *vshellProxy
+	proxyStarting bool
+	proxyTried    bool
 }
 
 func (b *vshellBackend) Name() string { return "vshell" }
@@ -186,18 +192,82 @@ func (b *vshellBackend) statusLocked() DesShellStatus {
 	}
 	st.Running = tcpPortOpen(host, port)
 	if st.Running {
-		// vshell 面板没有 DesShell 的 `#/loginSSO/<token>` 免登录路由，
-		// 直接给面板根地址（前端 iframe 会落在 vshell 自己的登录页）。
-		st.SSOURL = base + "/"
+		// 免登录入口：配了账号密码时用本机反代注入 localStorage（vshell_proxy.go）；
+		// 否则退回面板根地址（前端 iframe 落在 vshell 登录页）。
+		if u := b.proxyURL(); u != "" {
+			st.SSOURL = u
+		} else {
+			st.SSOURL = base + "/"
+		}
 	}
 	return st
+}
+
+// proxyURL 返回免登录代理地址（未启用/未启动时为空）。
+func (b *vshellBackend) proxyURL() string {
+	b.proxyMu.Lock()
+	defer b.proxyMu.Unlock()
+	if b.proxy != nil {
+		return b.proxy.URL()
+	}
+	return ""
+}
+
+// ensureProxy 启动 vshell 免登录代理（幂等；配置了账号密码才启动）。
+func (b *vshellBackend) ensureProxy() {
+	if strings.TrimSpace(os.Getenv("PdsTz_VSHELL_NO_PROXY")) == "1" {
+		return
+	}
+	b.proxyMu.Lock()
+	if b.proxy != nil || b.proxyStarting || b.proxyTried {
+		b.proxyMu.Unlock()
+		return
+	}
+	user, pass := config.VshellUser(), config.VshellPass()
+	if user == "" || pass == "" {
+		b.proxyMu.Unlock()
+		return
+	}
+	b.proxyStarting = true
+	b.proxyTried = true
+	b.proxyMu.Unlock()
+
+	p, err := newVshellProxy(vshellBaseURL(), user, pass)
+
+	b.proxyMu.Lock()
+	b.proxyStarting = false
+	if err != nil {
+		b.proxyMu.Unlock()
+		log.Printf("[c2/vshell] 免登录代理启动失败（回退登录页）: %v", err)
+		return
+	}
+	b.proxy = p
+	b.proxyMu.Unlock()
+	log.Printf("[c2/vshell] 免登录代理已启动: %s → %s", p.URL(), vshellBaseURL())
+}
+
+// closeProxy 关闭免登录代理（下次 Start 可重新拉起）。
+func (b *vshellBackend) closeProxy() {
+	b.proxyMu.Lock()
+	p := b.proxy
+	b.proxy = nil
+	b.proxyTried = false
+	b.proxyMu.Unlock()
+	if p != nil {
+		p.Close()
+	}
 }
 
 // Status 见 c2Backend。
 func (b *vshellBackend) Status() DesShellStatus {
 	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.statusLocked()
+	st := b.statusLocked()
+	b.mu.Unlock()
+	// 外部已启动 vshell（非本进程拉起）时也能懒启动免登录代理。
+	if st.Running && b.proxyURL() == "" {
+		go b.ensureProxy()
+	}
+	return st
 }
 
 // Start 拉起 vshell（若已在跑则直接返回状态）。
@@ -206,6 +276,7 @@ func (b *vshellBackend) Status() DesShellStatus {
 // 运行目录的 `conf/setting.conf` 读取（web_port/web_username/web_password），
 // 所以这里默认无参数启动，cwd 设为可执行文件所在目录（即 c2-vshell/）。
 func (b *vshellBackend) Start() DesShellStatus {
+	b.ensureProxy()
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	host, port := vshellAddr()
@@ -280,6 +351,7 @@ func (b *vshellBackend) Stop() DesShellStatus {
 	}
 	b.cmd = nil
 	b.pid = 0
+	b.closeProxy()
 	return b.statusLocked()
 }
 

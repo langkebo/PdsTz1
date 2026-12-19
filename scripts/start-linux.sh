@@ -1,14 +1,22 @@
 #!/bin/sh
-# start-linux.sh — PdsTz 在 Linux(Kali) 上的启动脚本（Phase 0 + Phase 2）
+# start-linux.sh — PdsTz 在 Linux(Kali) 上的启动脚本（Phase 0/2/4）
 #
 # 说明（对应 docs/跨平台兼容与C2替换方案-2026-12-19.md）：
 #   - 起本地运行面：代理池引擎 → C2(vshell，如有) → 后端（pdstz ELF）。
 #   - PostgreSQL 用系统 PG（Kali 自带 18，端口 5433），需已建好 pdstz 用户/库。
-#   - DSH 内核 / DRT 前端在 Linux 上没有可用二进制（PE），本脚本不拉起它们；
-#     config.json 的 dsh.dsh_auto_start 应为 false。
 #   - C2：Linux 用 vshell 替代 DesShell。本脚本在 c2-vshell/vshell 存在时拉起它
 #     （cwd=c2-vshell，端口/账号读其 conf/setting.conf，默认 8095），并默认
 #     export PdsTz_C2_BACKEND=vshell；若没有 vshell 则跳过（后端 configured=false）。
+#   - DSH 内核（Phase 4）：Linux 上以纯 Node 宿主运行（不走 Electron），前置准备见
+#     docs/跨平台兼容与C2替换方案-2026-12-19.md Phase 4：
+#       1) python3 scripts/dsh-linux/extract_asar.py  → 解出 dsh-linux/
+#       2) 在 dsh-linux/node_modules 补齐 5 个 Linux 原生包（见文档）
+#       3) python3 scripts/dsh-linux/patch-profile-linux.py  → 打 profile 补丁
+#       4) config.json 设 dsh.dsh_home="."、dsh.dsh_auto_start=true
+#     就绪后后端会自动拉起 scripts/dsh-linux/dsh-host.mjs（:43110），无需本脚本处理。
+#   - DRT：drt-lite.exe 闭源且无 Linux 版；DRT 界面由 PdsTz 自身 Next.js 前端（:8787）承担。
+#   - vshell 免登录入口：后端按 config.deshell.vshell_user/vshell_pass 自动起本机反向代理
+#     （默认 :8096，SSOURL 自动指向它），无需本脚本处理。
 #   - 代理池引擎默认 19991；若被占则跳过（不阻断后端）。
 #
 # 用法：
@@ -97,7 +105,7 @@ if ss -ltn 2>/dev/null | grep -q ":$PORT "; then
   say "端口 :$PORT 已被占用（非 PdsTz 后端），请换 PdsTz_PORT 或释放端口"
   exit 1
 fi
-say "启动后端 :$PORT（Linux 上 DSH/DRT 不拉起；C2=$PdsTz_C2_BACKEND）"
+say "启动后端 :$PORT（C2=$PdsTz_C2_BACKEND；DSH 走 scripts/dsh-linux 纯 Node 宿主）"
 if [ "$DAEMON" = "1" ]; then
   mkdir -p "$ROOT/data"
   nohup "$ROOT/pdstz" -addr ":$PORT" > "$ROOT/data/pdstz.log" 2>&1 &
