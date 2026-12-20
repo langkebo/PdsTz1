@@ -146,3 +146,9 @@ verify-*.log
 *.docx
 *.docx.bak
 *.docx.bak-*
+
+# 审计流水（运行时生成，不入库）
+/docs/dev-approval-audit.jsonl
+/docs/dev-loop-patches/
+/docs/dev-loop-pr/
+/docs/dev-backlog.json
