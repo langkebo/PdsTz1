@@ -38,6 +38,7 @@ import type {
   DailyTokenBucket,
   DeleteTaskOptions,
   DeleteTaskResult,
+  DevLoopStatus,
   DSHPort,
   DSHProject,
   DSHStatus,
@@ -481,6 +482,13 @@ export const api = {
   health: () => get<{ ok: boolean }>("/health"),
   version: () => http<{ version: string }>("/version", { cache: "no-store" }),
   systemMetrics: () => get<SystemMetrics>("/system/metrics"),
+
+  // ---- 二开自改进闭环（server/dev_loop_api.go）----
+  devStatus: () =>
+    get<{ ok: boolean; dev?: DevLoopStatus; error?: string }>("/dev/status").catch((e: unknown) => ({
+      ok: false,
+      error: e instanceof Error ? e.message : String(e),
+    })),
 
   // ---- DSH 内核（server/dsh.go） ----
   dshStatus: () => get<DSHStatus>("/dsh/status"),

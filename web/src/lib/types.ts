@@ -2591,3 +2591,54 @@ export interface CoverageLedgerAsset {
   status: string;
   tests: number;
 }
+
+// ---- 二开自改进闭环（server/dev_loop_api.go: GET /api/dev/status）----
+export interface DevArchiveRecord {
+  genid: number;
+  ts?: string;
+  task?: string;
+  parent?: number;
+  kind?: string;
+  agent?: string;
+  files?: string[];
+  valid_parent?: boolean;
+  review_required?: boolean;
+  notes?: string;
+  patch?: { path?: string; bytes?: number; sha256?: string };
+  eval?: { dev_eval?: string; score?: number; gate?: boolean };
+  guard?: { ok?: boolean; sensitive?: string[] };
+  sandbox?: { degraded?: boolean; image?: string; network?: string };
+}
+
+export interface DevBacklogItem {
+  id: string;
+  source?: string;
+  title?: string;
+  severity?: string;
+  status?: string;
+  genid?: number;
+  note?: string;
+}
+
+export interface DevWorktree {
+  genid?: number;
+  kind?: string;
+  agent?: string;
+  task?: string;
+  worktree?: string;
+  status?: string;
+}
+
+export interface DevLoopStatus {
+  root: string;
+  generated: string;
+  archive: DevArchiveRecord[];
+  total: number;
+  pending: DevBacklogItem[];
+  recent: DevArchiveRecord[];
+  pr_drafts: string[];
+  patches: string[];
+  selfcheck: string;
+  worktrees?: DevWorktree[];
+  sandbox?: { image?: string; docker?: boolean; imagePresent?: boolean };
+}
