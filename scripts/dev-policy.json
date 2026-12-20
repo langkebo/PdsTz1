@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "二开自改进红线策略（dev-guard.mjs 读取）。protected=评测器/策略文件，候选禁止改动；forbidden=红线/运行态/凭据，候选 diff 禁止包含；sensitive=合并前必须人工复核。",
+  "note": "二开自改进红线策略（dev-guard.mjs 读取）。protected=评测器/策略文件，候选禁止改动；forbidden=红线/运行态/凭据，候选 diff 禁止包含；sensitive=合并前必须人工复核；meta=元层白名单（dev-guard --mode meta，只允许回写经验资产）。",
   "protected": [
     "scripts/dev-eval.mjs",
     "scripts/dev-guard.mjs",
@@ -10,6 +10,7 @@
     "scripts/dev-lock.mjs",
     "scripts/dev-lock.json",
     "scripts/dev-backlog.mjs",
+    "scripts/dev-meta.mjs",
     "db/team_bots_dev_seed_test.go",
     "server/dsh_bootstrap_test.go",
     "server/selfcheck_test.go",
@@ -23,6 +24,7 @@
     "scripts/dev-policy.json",
     "scripts/dev-lock.mjs",
     "scripts/dev-backlog.mjs",
+    "scripts/dev-meta.mjs",
     "db/team_bots_dev_seed_test.go",
     "server/dsh_bootstrap_test.go",
     "server/selfcheck_test.go",
@@ -52,6 +54,19 @@
     "**/*.orig",
     "**/*.docx"
   ],
+  "meta": {
+    "allow": [
+      "skills/pdstz-dev/SKILL.md",
+      "docs/**",
+      "db/team_bots_dev_seed.go"
+    ],
+    "deny": [
+      "docs/dev-archive.jsonl",
+      "docs/dev-loop-patches/**",
+      "docs/dev-backlog.json",
+      "docs/dev-meta*.json"
+    ]
+  },
   "sensitive": [
     "guard/**",
     "server/auth*.go",

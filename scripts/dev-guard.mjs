@@ -8,12 +8,14 @@
  *   - sensitive：敏感路径（允许改，但合并前必须人工复核）。
  *
  * 用法：
- *   node scripts/dev-guard.mjs [--root <dir>] [--base <ref>] [--files a,b,c] [--policy <file>] [--json]
+ *   node scripts/dev-guard.mjs [--root <dir>] [--base <ref>] [--files a,b,c] [--policy <file>]
+ *        [--mode candidate|meta] [--json]
  *
  * 默认 root 为当前工作目录；base 默认 HEAD；policy 默认本脚本同目录的 dev-policy.json
  * （这样从主工作区脚本对 worktree 运行时会用主工作区的可信策略，而非候选目录里的副本）。
+ * --mode meta：元层模式 —— 只允许白名单（policy.meta.allow）内的路径，其余一律拒绝。
  *
- * 退出码：0=通过（可能带 sensitive 提示）；1=命中 protected/forbidden；2=用法/环境错误。
+ * 退出码：0=通过（可能带 sensitive 提示）；1=命中 protected/forbidden/非白名单；2=用法/环境错误。
  */
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -46,6 +48,7 @@ function parseArgs(argv) {
 const args = parseArgs(process.argv.slice(2))
 const rootDir = path.resolve(args.root || process.env.PDSTZ_ROOT || process.cwd())
 const baseRef = String(args.base || 'HEAD')
+const mode = args.mode === 'meta' ? 'meta' : 'candidate'
 const policyPath = path.resolve(args.policy || path.join(HERE, 'dev-policy.json'))
 const jsonOnly = Boolean(args.json)
 
@@ -119,7 +122,8 @@ function listChangedFiles() {
   if (baseCheck.status !== 0) {
     failUsage('无效的 base ref: ' + baseRef)
   }
-  const tracked = git(rootDir, ['diff', '--name-only', '-z', baseRef, '--'])
+  // --no-renames：重命名会只报新路径、漏掉被删的旧路径（元层只允许改已有文件）。
+  const tracked = git(rootDir, ['diff', '--name-only', '--no-renames', '-z', baseRef, '--'])
   if (tracked.status !== 0) failUsage('git diff 失败: ' + tracked.stderr.trim())
   const files = new Set(splitNul(tracked.stdout).map(normalize))
   const untracked = git(rootDir, ['ls-files', '--others', '--exclude-standard', '-z'])
@@ -153,6 +157,9 @@ const compiled = {
   forbidden: (policy.forbidden || []).map((g) => ({ glob: g, re: globToRegex(normalize(g)) })),
   sensitive: (policy.sensitive || []).map((g) => ({ glob: g, re: globToRegex(normalize(g)) })),
 }
+const metaAllow = (((policy.meta && policy.meta.allow) || [])).map((g) => ({ glob: g, re: globToRegex(normalize(g)) }))
+const metaDeny = (((policy.meta && policy.meta.deny) || [])).map((g) => ({ glob: g, re: globToRegex(normalize(g)) }))
+if (mode === 'meta' && !metaAllow.length) failUsage('策略文件缺少 meta.allow 白名单，无法启用 --mode meta')
 
 const files = listChangedFiles()
 const violations = []
@@ -160,6 +167,32 @@ const sensitive = []
 
 for (const f of files) {
   const hit = (list) => list.find((r) => r.re.test(f))
+  if (mode === 'meta') {
+    // 元层白名单：先拦 protected/forbidden，再要求命中 meta.allow 且不命中 meta.deny；
+    // 集合变更（新增/删除文件）与改动一并拒绝 —— 元层只回写已有经验文件。
+    const p0 = hit(compiled.protected)
+    if (p0) {
+      violations.push({ path: f, kind: 'protected', pattern: p0.glob, reason: '元层不得修改评测器/策略/门禁测试' })
+      continue
+    }
+    const fb0 = hit(compiled.forbidden)
+    if (fb0) {
+      violations.push({ path: f, kind: 'forbidden', pattern: fb0.glob, reason: '元层不得触碰红线/运行态/凭据路径' })
+      continue
+    }
+    const allow = hit(metaAllow)
+    const deny = hit(metaDeny)
+    if (!allow || deny) {
+      violations.push({
+        path: f,
+        kind: 'meta-scope',
+        pattern: deny ? deny.glob : '(not in meta.allow)',
+        reason: '元层只能改白名单内经验资产（skills/pdstz-dev/SKILL.md、docs 经验文档、db/team_bots_dev_seed.go）；禁止新增/删除或改业务代码',
+      })
+      continue
+    }
+    continue
+  }
   const p = hit(compiled.protected)
   if (p) {
     violations.push({
@@ -191,6 +224,7 @@ const result = {
   root: rootDir,
   base: baseRef,
   policy: policyPath,
+  mode,
   files,
   violations,
   sensitive,
@@ -199,7 +233,7 @@ const result = {
 if (jsonOnly) {
   process.stdout.write(JSON.stringify(result, null, 2) + '\n')
 } else {
-  console.log(`[dev-guard] root=${rootDir} base=${baseRef} files=${files.length}`)
+  console.log(`[dev-guard] root=${rootDir} base=${baseRef} mode=${mode} files=${files.length}`)
   for (const v of violations) {
     console.log(`  FAIL  ${v.kind.toUpperCase()}  ${v.path}  (rule: ${v.pattern}) — ${v.reason}`)
   }

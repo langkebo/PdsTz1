@@ -87,9 +87,12 @@ sh scripts/precheck-linux.sh --root /root/Desktop/PdsTz
 - **守门（红线）**：`node scripts/dev-guard.mjs --base <base>` 检查候选 diff；命中 protected/forbidden 退出码 1，必须回退；sensitive 仅提示人工复核。主控收口用 `node scripts/dev-loop.mjs collect --gen N`（内部用主工作区的可信策略跑 guard 与 dev-eval，保存补丁到 `docs/dev-loop-patches/genN.patch`，写 `docs/dev-archive.jsonl`）。
 - **评测器锁定（eval-lock）**：`scripts/dev-lock.json` 记录 protected 评测脚本/策略/门禁测试的 sha256，`dev-eval` 首项 `eval-lock` 校验；直接改评估器而未更新锁会立即失败。人工确需修改时：改文件 → `node scripts/dev-lock.mjs update` → 随基线一起提交（`scripts/dev-lock.mjs`、`dev-lock.json`、`dev-backlog.mjs` 自身也在 protected 列表）。
 - **任务队列（backlog）**：`node scripts/dev-backlog.mjs refresh` 从 `data/selfcheck.json` 失败项与最近档案的失败门禁生成待办（`docs/dev-backlog.json`）；`list --status open` / `next` 查看，`add --title "..."` 手工加入。派单可 `node scripts/dev-loop.mjs prepare --from-backlog --agent <...>`（自动取最优先 open 项并标记 in_progress）；`collect` 全绿自动把该待办标记 done、失败退回 open。
-- **评估器保护**：`scripts/dev-eval.mjs`、`dev-guard.mjs`、`dev-loop.mjs`、`dev-improve.mjs`、`dev-policy.json`、`dev-lock.mjs`、`dev-lock.json`、`dev-backlog.mjs` 与门禁测试是 protected，候选改动一律拒绝；确需修改时由人工改基线后提交，再开下一轮。
+- **评估器保护**：`scripts/dev-eval.mjs`、`dev-guard.mjs`、`dev-loop.mjs`、`dev-improve.mjs`、`dev-policy.json`、`dev-lock.mjs`、`dev-lock.json`、`dev-backlog.mjs`、`dev-meta.mjs` 与门禁测试是 protected，候选改动一律拒绝；确需修改时由人工改基线后提交，再开下一轮。
 - **入档字段**：`genid/parent/agent/task/files/patch{path,sha256,bytes}/eval{dev_eval,score,results}/guard{ok,sensitive}/diff/valid_parent/review_required/notes`；`valid_parent=true` 才可成为后续父代；`dev-improve` 心跳也写 guard/diff 摘要并刷新待办队列。合入后 `node scripts/dev-loop.mjs cleanup --gen N` 清理 worktree 与分支。
-- **能力边界**：可自动化为「候选提案 + 锁定门禁 + 入档」；合并仍由人工复核（sensitive 路径必看）。渗透 Bot 预设、鉴权/RBAC、C2 配置、发布与运行态数据不在自改进范围内。
+- **元层经验回写（dev-meta）**：二开或排障结束后，把通用经验写回 `skills/pdstz-dev/SKILL.md`、`docs/`（经验/方案文档）或 `db/team_bots_dev_seed.go`（3 个二开 Bot 的提示词模板）：
+  `node scripts/dev-meta.mjs prepare --task "<经验回写说明>"` → 在 `meta<N>` worktree 内只改白名单文件 → `node scripts/dev-meta.mjs collect --gen N`（跑 `dev-guard --mode meta` 白名单守门 + `dev-lock verify` + `go test ./db/ -run TestTeamDevBotSeedsShape`，写入 `docs/dev-loop-patches/metaN.patch`，档案 `kind:"meta"`、`valid_parent=false`、`review_required=true`）→ 人工复核合并 → `cleanup --gen N`。
+  白名单由 `dev-policy.json` 的 `meta.allow` / `meta.deny` 机器强制：其余路径（业务代码、评测器、运行态、凭据）以及任何新增/删除文件都会被 `meta-guard` 拒绝（`kind:"meta-scope"`）。
+- **能力边界**：可自动化为「候选提案 + 锁定门禁 + 入档」，以及「经验资产的白名单回写（须人工合并）」；合并仍由人工复核（sensitive 路径必看）。渗透 Bot 预设、鉴权/RBAC、C2 配置、发布与运行态数据不在自改进范围内。
 
 ## 常见坑（踩过的，务必注意）
 

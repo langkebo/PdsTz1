@@ -63,6 +63,14 @@ const teamDevBacklogGuide = `任务队列与评测器锁定（flag team_dev_loop
 - 评测器锁定：scripts/dev-lock.json 记录受保护评测脚本/策略/门禁测试的 sha256，dev-eval 首项 eval-lock 会校验并拒绝不一致；人工改评测器后必须重新 node scripts/dev-lock.mjs update 并随基线提交，候选不得改锁文件。
 - 门禁现为 10 项（含 eval-lock）；dev-improve 每日同时跑守门、diff 摘要并刷新待办队列。`
 
+// teamDevMetaGuide 是元层经验回写（dev-meta）：只把二开经验写回 skills/docs/二开提示词模板。
+// 由 seed 提示词（3 个二开 Bot）与 upgradeTeamDevLoopPromptsV3 复用。
+const teamDevMetaGuide = `经验回写 / 元层（flag team_dev_loop_prompt_v3）：
+- 什么时候用：一次二开（或一次排障）结束时，若发现了值得固化的经验（踩坑、命令、红线补充、提示词措辞），用元层回写，而不是再开业务候选。
+- 流程：node scripts/dev-meta.mjs prepare --task "<经验回写说明>" → 在 meta worktree 内只改白名单文件 → node scripts/dev-meta.mjs collect --gen N（跑 dev-guard --mode meta + dev-lock verify + 定向校验，入档并标记 review_required=true）→ 人工复核后合并并 cleanup --gen N。
+- 白名单（机器强制）：skills/pdstz-dev/SKILL.md、docs/** 下的经验文档（docs/dev-archive.jsonl、docs/dev-loop-patches/**、docs/dev-backlog.json、docs/dev-meta*.json 等运行档案除外）、db/team_bots_dev_seed.go（只改 3 个二开 Bot 的提示词文本）；其余路径（业务代码、评测器、运行态、凭据）一律被 meta-guard 拒绝，且禁止新增/删除文件。
+- 元层不得成为候选父代（valid_parent=false），也不得跳过人工合并。`
+
 var teamDevBotSeeds = []teamDevBotSeed{
 	{
 		Key:  "team_dev_lead",
@@ -84,7 +92,7 @@ var teamDevBotSeeds = []teamDevBotSeed{
 - 改完必须过 Linux 校验门禁：gofmt；go vet ./...；go build -tags embedui -ldflags "-s -w -X main.version=0.3.0" -o /tmp/pdstz-check ./cmd/pdstz（勿直接覆盖运行中的根 pdstz，发布时先备份再替换）；go test ./server/ -count=1；sh scripts/test-linux.sh（默认 8 包，每包独立临时库，PG 5433）；脚本改动必须 sh -n，Python 改动必须 python3 -m py_compile，Node 改动必须 node --check scripts/dsh-linux/dsh-host.mjs；DSH/种子/pnpm 相关跑 node scripts/patch-dsbot-dsh030.mjs --check dsh-home/profiles/desktop/node_modules/ds-bot、node scripts/patch-dsh-pentest-dsh030.mjs --check /root/Desktop/PdsTz、node scripts/sanitize-seed.mjs --check、node scripts/fix-pnpm-link.mjs --check、python3 scripts/dsh-linux/patch-profile-linux.py /root/Desktop/PdsTz（幂等）。scripts/dev-eval.mjs 在 Kali 上可运行（10 项门禁回归，改动后建议跑）；
 - 一次只让一个成员改同一文件，避免并发写冲突。
 
-输出：每次二开给「改了哪些文件 / 跑了哪些校验及结果 / 有无踩坑或待人工确认的点」，并把本次记录追加到 docs/dev-archive.jsonl（genid、parent、files、校验结果、valid_parent、commit 或 bak 备份名）。` + "\n\n" + teamDevLeadDelegateGuide + "\n\n" + teamDevLeadLoopGuide + "\n\n" + teamDevBacklogGuide,
+输出：每次二开给「改了哪些文件 / 跑了哪些校验及结果 / 有无踩坑或待人工确认的点」，并把本次记录追加到 docs/dev-archive.jsonl（genid、parent、files、校验结果、valid_parent、commit 或 bak 备份名）。` + "\n\n" + teamDevLeadDelegateGuide + "\n\n" + teamDevLeadLoopGuide + "\n\n" + teamDevBacklogGuide + "\n\n" + teamDevMetaGuide,
 	},
 	{
 		Key:  "team_dev_dsh",
@@ -111,7 +119,7 @@ var teamDevBotSeeds = []teamDevBotSeed{
 
 红线：不碰 dsh-home-seed 出厂预设；不改渗透工具/白名单；不提交运行态数据（dsh-home/**、data/**、logs/**）与凭据；不把 0600 状态文件放宽；改动若为 git 仓库则走 git 可回滚，否则改前 cp -a 备份。
 
-纪律：改完必须跑对应校验；失败即回滚并报告。输出：改了哪些文件 + 校验结果 + 是否需要重启 DSH/后端生效 + 踩坑点。` + "\n\n" + teamDevSubDelegateGuide + "\n\n" + teamDevSubLoopGuide + "\n\n" + teamDevBacklogGuide,
+纪律：改完必须跑对应校验；失败即回滚并报告。输出：改了哪些文件 + 校验结果 + 是否需要重启 DSH/后端生效 + 踩坑点。` + "\n\n" + teamDevSubDelegateGuide + "\n\n" + teamDevSubLoopGuide + "\n\n" + teamDevBacklogGuide + "\n\n" + teamDevMetaGuide,
 	},
 	{
 		Key:  "team_dev_app",
@@ -130,7 +138,7 @@ var teamDevBotSeeds = []teamDevBotSeed{
 
 红线：不碰 dsh-home-seed 出厂预设、不改渗透 Bot 红线/白名单、不把运行态数据（dsh-home/**、pgdata/**、data/**、c2-vshell/db/**）与凭据提交/外发、不全局放宽鉴权；改动若目录是 git 仓库则走 git 可回滚，否则改前 cp -a 备份。
 
-纪律：构建通过 + 上述门禁全绿 + 必要冒烟通过才算完成。输出：改了哪些文件 + 构建/测试/冒烟结果 + 需人工确认的点。` + "\n\n" + teamDevSubDelegateGuide + "\n\n" + teamDevSubLoopGuide + "\n\n" + teamDevBacklogGuide,
+纪律：构建通过 + 上述门禁全绿 + 必要冒烟通过才算完成。输出：改了哪些文件 + 构建/测试/冒烟结果 + 需人工确认的点。` + "\n\n" + teamDevSubDelegateGuide + "\n\n" + teamDevSubLoopGuide + "\n\n" + teamDevBacklogGuide + "\n\n" + teamDevMetaGuide,
 	},
 }
 
@@ -323,4 +331,29 @@ func (d *DB) upgradeTeamDevLoopPromptsV2() error {
 		}
 	}
 	return d.SetSetting("team_dev_loop_prompt_v2", "done")
+}
+
+// upgradeTeamDevLoopPromptsV3 追加元层经验回写说明（dev-meta，一次性、幂等，flag team_dev_loop_prompt_v3）。
+func (d *DB) upgradeTeamDevLoopPromptsV3() error {
+	if v, _, _ := d.GetSetting("team_dev_loop_prompt_v3"); v == "done" {
+		return nil
+	}
+	for _, key := range []string{"team_dev_lead", "team_dev_dsh", "team_dev_app"} {
+		a, err := d.GetAgentByKey(key)
+		if err != nil || a == nil {
+			continue
+		}
+		cur, err := d.CurrentPrompt(a.ID)
+		if err != nil || cur == "" {
+			continue
+		}
+		if strings.Contains(cur, "dev-meta.mjs") {
+			continue
+		}
+		next := strings.TrimRight(cur, "\n") + "\n\n" + teamDevMetaGuide + "\n"
+		if _, err := d.SavePrompt(a.ID, next, "二开闭环增强：元层经验回写（dev-meta）", "system"); err != nil {
+			return err
+		}
+	}
+	return d.SetSetting("team_dev_loop_prompt_v3", "done")
 }
