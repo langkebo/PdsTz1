@@ -107,8 +107,8 @@ func (b *eventBuffer) drain(gatewayID string) (traffic.GatewayEventBatch, bool) 
 }
 
 func main() {
-	controlURL := strings.TrimRight(envStr("PdsTz_GATEWAY_CONTROL_URL", "http://127.0.0.1:8787"), "/")
-	mitmAddr := envStr("PdsTz_GATEWAY_MITM_ADDR", "127.0.0.1:8788")
+	controlURL := strings.TrimRight(envStr("PdsTz_GATEWAY_CONTROL_URL", "http://127.0.0.1:18810"), "/")
+	mitmAddr := envStr("PdsTz_GATEWAY_MITM_ADDR", "127.0.0.1:18811")
 	token := envStr("PdsTz_GATEWAY_TOKEN", "")
 	subnet := envStr("PdsTz_SANDBOX_SUBNET", "172.30.0.0/16")
 	gatewayIP := envStr("PdsTz_SANDBOX_GATEWAY", "172.30.0.1")
@@ -116,8 +116,8 @@ func main() {
 	tcpPort := envInt("PdsTz_GATEWAY_TCP_PORT", 15001)
 	udpPort := envInt("PdsTz_GATEWAY_UDP_PORT", 15002)
 	dnsPort := envInt("PdsTz_GATEWAY_DNS_PORT", 15053)
-	proxyPort := envInt("PdsTz_GATEWAY_MITM_PORT", 8788)
-	adminPort := envInt("PdsTz_GATEWAY_ADMIN_PORT", 8787)
+	proxyPort := envInt("PdsTz_GATEWAY_MITM_PORT", 18811)
+	adminPort := envInt("PdsTz_GATEWAY_ADMIN_PORT", 18810)
 	dialTimeoutSec := envInt("PdsTz_GATEWAY_DIAL_TIMEOUT_S", 5)
 	var blockedCIDRsMu sync.Mutex
 	blockedCIDRs := parseBlockedCIDRList(envStr("PdsTz_INTERNAL_SUBNET", ""), subnet)

@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -93,11 +92,13 @@ func dshExePath(home string) string {
 	return p
 }
 
-// dshLinuxLauncher 返回 Linux(Kali) 上启动 DSH host 的 Node 启动器脚本。
-// 非 Windows 且 <home>/scripts/dsh-linux/dsh-host.mjs 存在时启用（Phase 4）：
-// Electron 主进程的替代品（IPC 握手 + 状态文件），用系统 node 跑抽出的运行时。
+// dshLinuxLauncher 返回启动 DSH host 的 Node 启动器脚本（Linux/Kali 与 Windows 通用）。
+// <home>/scripts/dsh-linux/dsh-host.mjs 存在时启用（Phase 4）：
+// Electron 主进程的替代品（IPC 握手 + 状态文件），用 node 跑抽出的运行时。
+// 2026-12-20：Windows 本机也改为走 dsh-host.mjs（与 Kali 一致），不再依赖
+// PdsTzTeam.exe（Electron）；仅当 dsh-linux 运行时不齐全时回退 Electron。
 func dshLinuxLauncher(home string) string {
-	if runtime.GOOS == "windows" || home == "" {
+	if home == "" {
 		return ""
 	}
 	p := filepath.Join(home, "scripts", "dsh-linux", "dsh-host.mjs")
@@ -487,9 +488,15 @@ func (b *dshBridge) startLinux(home, launcher string) DSHStatus {
 		b.mu.Unlock()
 		return st
 	}
-	node, err := exec.LookPath("node")
-	if err != nil {
-		b.lastErr = "未找到 node（DSH Linux 运行时需要 Node >= 24；请安装后在 PATH 中可用）"
+	// Windows 用随包 node.exe（patchCheckNodePath）；Linux/macOS 用 PATH 里的系统 node。
+	node := patchCheckNodePath(home)
+	if node == "" {
+		if p, err := exec.LookPath("node"); err == nil {
+			node = p
+		}
+	}
+	if node == "" {
+		b.lastErr = "未找到 node（DSH Node 宿主需要 Node >= 22；请安装后在 PATH 中可用）"
 		st := b.statusLocked()
 		b.mu.Unlock()
 		return st

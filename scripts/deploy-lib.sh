@@ -6,7 +6,7 @@ DEPLOY_STATE_DIR="${PdsTz_DEPLOY_STATE_DIR:-.pdstz-deploy}"
 DEPLOY_SNAP_DIR="${DEPLOY_STATE_DIR}/snapshots"
 DEPLOY_MAX_SNAPSHOTS="${PdsTz_DEPLOY_MAX_SNAPSHOTS:-10}"
 COMPOSE_FILE="${PdsTz_COMPOSE_FILE:-docker-compose.yml}"
-HEALTH_CHECK_URL="${PdsTz_HEALTH_URL:-http://127.0.0.1:8787/api/health}"
+HEALTH_CHECK_URL="${PdsTz_HEALTH_URL:-http://127.0.0.1:18810/api/health}"
 HEALTH_CHECK_TIMEOUT="${PdsTz_HEALTH_TIMEOUT:-60}"
 
 # ── 按系统时区自动选择脚本语言（zh / en；支持 PdsTz_LANG 显式覆盖）─────
@@ -401,8 +401,8 @@ prepare_env_for_docker(){
   local sbx_net_name
   sbx_net_name="$(env_get PdsTz_SANDBOX_NETWORK "$file")"
   if [ -n "$sbx_net_name" ] && [ "$(printf '%s\npdstz-internal\n' "$sbx_net_name" | LC_ALL=C sort | head -n 1)" = "$sbx_net_name" ]; then
-    warn_l "PdsTz_SANDBOX_NETWORK=${sbx_net_name} 按字母顺序排在 pdstz-internal 之前，会导致 8787 端口被转发到沙箱网络、外部无法访问；请改用排在其后的名称（如默认的 pdstz-sandbox）" \
-           "PdsTz_SANDBOX_NETWORK=${sbx_net_name} sorts before pdstz-internal, which makes Docker publish :8787 via the sandbox network (unreachable from outside); use a name that sorts after it (e.g. the default pdstz-sandbox)"
+    warn_l "PdsTz_SANDBOX_NETWORK=${sbx_net_name} 按字母顺序排在 pdstz-internal 之前，会导致 18810 端口被转发到沙箱网络、外部无法访问；请改用排在其后的名称（如默认的 pdstz-sandbox）" \
+           "PdsTz_SANDBOX_NETWORK=${sbx_net_name} sorts before pdstz-internal, which makes Docker publish :18810 via the sandbox network (unreachable from outside); use a name that sorts after it (e.g. the default pdstz-sandbox)"
   fi
 
   local cur_data abs_data
@@ -585,7 +585,7 @@ stop_sandbox_runtime(){
 }
 
 # 应用宿主机沙箱防火墙规则：阻断 pdstz-sandbox 到 pdstz-internal（含 docker-socket-proxy:2375）、
-# :8787 管理口和云元数据地址的直连。安装、升级、回滚后均自动调用。
+# :18810 管理口和云元数据地址的直连。安装、升级、回滚后均自动调用。
 apply_sandbox_firewall(){
   local file="${1:-.env}"
   [ "${PdsTz_SKIP_FIREWALL:-0}" = "1" ] && return 0
@@ -639,7 +639,7 @@ wait_for_health(){
   local http_code=""
   while [ "$elapsed" -lt "$timeout_s" ]; do
     # 强制 --noproxy '*'：宿主机常配 http_proxy/all_proxy，若不绕过代理，
-    # 探测 127.0.0.1:8787 会被发到远端代理超时并误触发自动回滚。
+    # 探测 127.0.0.1:18810 会被发到远端代理超时并误触发自动回滚。
     # 开启 HTTP Basic Auth 时 /api/health 返回 401（进程已正常监听），视为健康；
     # 403/5xx/000 仍视为未就绪，避免掩盖沙箱来源误判或服务端故障。
     if command -v curl >/dev/null 2>&1; then
@@ -980,7 +980,7 @@ rollback_to_snapshot(){
 
   if wait_for_health "$COMPOSE_FILE"; then
     apply_sandbox_firewall .env
-    ok_l "回滚完成 → http://localhost:8787" "Rollback complete -> http://localhost:8787"
+    ok_l "回滚完成 → http://localhost:18810" "Rollback complete -> http://localhost:18810"
   else
     die_l "回滚后健康检查未通过，请执行 docker compose -f ${COMPOSE_FILE} logs --tail=80 pdstz 排查" \
           "Health check failed after rollback; check logs: docker compose -f ${COMPOSE_FILE} logs --tail=80 pdstz"

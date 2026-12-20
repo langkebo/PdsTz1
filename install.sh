@@ -59,7 +59,7 @@ install_docker(){
   wait_for_health "$COMPOSE_FILE" || warn_l "服务仍在启动中，请执行 docker compose -f ${COMPOSE_FILE} logs -f pdstz 观察" \
                                             "Service is still starting; watch logs with: docker compose -f ${COMPOSE_FILE} logs -f pdstz"
   apply_sandbox_firewall .env
-  ok_l "启动完成 → http://localhost:8787" "Started -> http://localhost:8787"
+  ok_l "启动完成 → http://localhost:18810" "Started -> http://localhost:18810"
   info_l "查看日志：docker compose -f ${COMPOSE_FILE} logs -f pdstz" "View logs: docker compose -f ${COMPOSE_FILE} logs -f pdstz"
   info_l "后续升级 / 回滚：./update.sh" "Future upgrades / rollbacks: ./update.sh"
 }

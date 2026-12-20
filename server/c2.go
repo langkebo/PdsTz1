@@ -330,9 +330,9 @@ func (b *vshellBackend) Start() DesShellStatus {
 	}()
 	b.mu.Unlock()
 
-	// vshell 起得慢（实测 ~1-3s，DB 迁移/许可证校验），轮询等端口就绪（最多 15s）。
-	// 注意：等待期间不能持有 b.mu，否则 Status/Stop 会被阻塞 15s。
-	deadline := time.Now().Add(15 * time.Second)
+	// vshell 起得慢（实测 1~15s+，DB 迁移/许可证校验，VirtualBox 下曾超 15s），轮询等端口就绪（最多 30s）。
+	// 注意：等待期间不能持有 b.mu，否则 Status/Stop 会被阻塞 30s。
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		if tcpPortOpen(host, port) {
 			log.Printf("[c2] vshell 面板就绪: %s", vshellBaseURL())
@@ -352,7 +352,7 @@ func (b *vshellBackend) Start() DesShellStatus {
 	}
 	b.mu.Lock()
 	if b.cmd == cmd {
-		b.lastErr = "vshell 启动后 15s 内端口未就绪"
+		b.lastErr = "vshell 启动后 30s 内端口未就绪"
 	}
 	st := b.statusLocked()
 	b.mu.Unlock()

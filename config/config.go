@@ -25,12 +25,12 @@ type Database struct {
 }
 
 // DSH 是 DSH 内核（DeepSeek Harness，原 DesBot 的「脑」）的接入配置。
-// DSH 是独立进程（Electron/Node，默认 :43110），ARTEX 后端通过它做 AI 决策与
+// DSH 是独立进程（Electron/Node，默认 :18813），ARTEX 后端通过它做 AI 决策与
 // 工具执行；两者松耦合：HTTP iframe 桥接 + MCP 工具 + 数据双写。
 type DSH struct {
-	// Home 是 DSH 运行目录（含 dsh-home/ 与 PdsTzTeam.exe）。为空表示未接入。
+	// Home 是 DSH 运行目录（含 dsh-home/ 与 dsh-linux/）。为空表示未接入。
 	Home string `json:"dsh_home"`
-	// Port 是 DSH Web 端口，默认 43110。
+	// Port 是 DSH Web 端口，默认 18813。
 	Port int `json:"dsh_port"`
 	// Exe 是 DSH 可执行文件名（相对 Home），默认 PdsTzTeam.exe（兼容旧的 DesRedTeam.exe）。
 	Exe string `json:"dsh_exe"`
@@ -198,7 +198,8 @@ func DSHHome() string {
 	return ""
 }
 
-// DSHPort 返回 DSH Web 端口（默认 43110）。
+// DSHPort 返回 DSH Web 端口（默认 18813；2026-12-20 起从 43110 迁移到 18810 段，
+// 与武器库其它项目端口隔离）。
 func DSHPort() int {
 	if v := strings.TrimSpace(os.Getenv("PdsTz_DSH_PORT")); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {
@@ -208,10 +209,10 @@ func DSHPort() int {
 	if n := Load().DSH.Port; n > 0 {
 		return n
 	}
-	return 43110
+	return 18813
 }
 
-// SelfPort 返回 PdsTz 后端自己的监听端口（环境变量 PdsTz_PORT，默认 8787）。
+// SelfPort 返回 PdsTz 后端自己的监听端口（环境变量 PdsTz_PORT，默认 18810）。
 // 供双写目标（pentrack/platform-vuln）与 DSH 子进程回连地址使用。
 func SelfPort() int {
 	if v := strings.TrimSpace(os.Getenv("PdsTz_PORT")); v != "" {
@@ -219,7 +220,7 @@ func SelfPort() int {
 			return n
 		}
 	}
-	return 8787
+	return 18810
 }
 
 // DSHExe 返回 DSH 可执行文件名（相对 DSHHome，默认 PdsTzTeam.exe；旧版 DesRedTeam.exe 兼容）。

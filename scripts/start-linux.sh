@@ -13,11 +13,11 @@
 #       2) 在 dsh-linux/node_modules 补齐 5 个 Linux 原生包（见文档）
 #       3) python3 scripts/dsh-linux/patch-profile-linux.py  → 打 profile 补丁
 #       4) config.json 设 dsh.dsh_home="."、dsh.dsh_auto_start=true
-#     就绪后后端会自动拉起 scripts/dsh-linux/dsh-host.mjs（:43110），无需本脚本处理。
-#   - DRT：drt-lite.exe 闭源且无 Linux 版；DRT 界面由 PdsTz 自身 Next.js 前端（:8787）承担。
+#     就绪后后端会自动拉起 scripts/dsh-linux/dsh-host.mjs（:18813），无需本脚本处理。
+#   - DRT：drt-lite.exe 闭源且无 Linux 版；DRT 界面由 PdsTz 自身 Next.js 前端（:18810）承担。
 #   - vshell 免登录入口：后端按 env PdsTz_VSHELL_USER/PASS > config.deshell.vshell_user/vshell_pass
 #     > c2-vshell/conf/setting.conf 自动起本机反向代理（默认 :8096，SSOURL 自动指向它）。
-#   - 代理池引擎默认 19991；若被占则跳过（不阻断后端）。
+#   - 代理池引擎默认 18812；若被占则跳过（不阻断后端）。
 #
 # 用法：
 #   ./scripts/start-linux.sh            # PG 检测 → 代理池 → vshell → 后端(前台)
@@ -38,8 +38,8 @@ fi
 cd "$ROOT"
 mkdir -p "$ROOT/data"
 
-PORT="${PdsTz_PORT:-8787}"
-POOL_PORT="${POOL_PORT:-19991}"
+PORT="${PdsTz_PORT:-18810}"
+POOL_PORT="${POOL_PORT:-18812}"
 DAEMON=0
 [ "${1:-}" = "--daemon" ] && DAEMON=1
 
@@ -106,7 +106,7 @@ if command -v psql >/dev/null 2>&1 && [ -n "$DSN" ]; then
   fi
 fi
 
-# 3) 代理池引擎（:19991）按需拉起
+# 3) 代理池引擎（:18812）按需拉起
 if command -v python3 >/dev/null 2>&1 && [ -f "$ROOT/resources/proxy-pool/pool-engine.py" ]; then
   if port_listening "$POOL_PORT"; then
     say "代理池引擎已在 :$POOL_PORT"

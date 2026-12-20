@@ -78,13 +78,22 @@ func mustParseCIDRs(raw ...string) []*net.IPNet {
 }
 
 func newSSRFGuard(cfg SSRFGuardConfig) *ssrfGuard {
+	// 管理口默认封锁：旧默认段 8787/8788 + 新默认段 18810/18811（2026-12-20 起）；
+	// 另外从 PdsTz_PORT 动态读取实际后端端口（main.go 启动时写入），避免换端口后
+	// 沙箱经代理回连新管理口。
+	adminPorts := map[string]struct{}{"8787": {}, "8788": {}, "18810": {}, "18811": {}}
+	if v := strings.TrimSpace(os.Getenv("PdsTz_PORT")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 && n < 65536 {
+			adminPorts[strconv.Itoa(n)] = struct{}{}
+		}
+	}
 	g := &ssrfGuard{
 		enabled:      cfg.Enabled,
 		blockPrivate: cfg.BlockPrivate,
 		blockedHosts: make(map[string]struct{}),
 		blockedIPs:   make(map[string]struct{}),
 		blockedCIDRs: append([]*net.IPNet(nil), cfg.BlockedCIDRs...),
-		adminPorts:   map[string]struct{}{"8787": {}, "8788": {}},
+		adminPorts:   adminPorts,
 	}
 	for _, p := range cfg.AdminPorts {
 		if p > 0 && p < 65536 {

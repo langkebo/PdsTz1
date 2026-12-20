@@ -447,7 +447,7 @@ if [ "$SKIP_PIP" = "0" ] && command -v python3 >/dev/null 2>&1; then
 fi
 
 # ── 5) systemd 单元 ─────────────────────────────────────────────
-PORT="${PdsTz_PORT:-8787}"
+PORT="${PdsTz_PORT:-18810}"
 UNIT_SRC="$PREFIX/systemd/pdstz.service"
 [ -f "$UNIT_SRC" ] || UNIT_SRC="$PREFIX/scripts/systemd/pdstz.service"
 USE_SYSTEMD=0
@@ -460,7 +460,7 @@ if [ "$NO_SYSTEMD" = "0" ] && command -v systemctl >/dev/null 2>&1 && [ -d /run/
     if [ ! -f /etc/default/pdstz ]; then
       {
         printf '# PdsTz 运行环境覆盖（由 install-linux.sh 生成）\n'
-        printf '# PdsTz_PORT=8787\n'
+        printf '# PdsTz_PORT=18810\n'
         printf '# PdsTz_PG_DSN=postgres://pdstz:pdstz@127.0.0.1:5433/pdstz?sslmode=disable\n'
       } > /etc/default/pdstz
     fi

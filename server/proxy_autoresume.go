@@ -14,10 +14,14 @@ import (
 )
 
 const (
-	settingProxyReconnectMax      = "proxy_reconnect_max_attempts"
-	settingProxyReconnectInterval = "proxy_reconnect_interval_seconds"
-	defaultProxyReconnectMax      = 5
-	defaultProxyReconnectInterval = 30
+	settingProxyReconnectMax        = "proxy_reconnect_max_attempts"
+	settingProxyReconnectInterval   = "proxy_reconnect_interval_seconds"
+	settingProxyReconnectMaxBackoff = "proxy_reconnect_max_backoff_seconds"
+	defaultProxyReconnectMax        = 5
+	defaultProxyReconnectInterval   = 30
+	// defaultProxyReconnectMaxBackoff caps exponential reconnect backoff at 30 minutes.
+	defaultProxyReconnectMaxBackoff = 1800
+	maxProxyReconnectBackoffSeconds = 86400
 )
 
 // isProxyFailure is used for LLM/planner errors, where the error has no trusted
@@ -131,6 +135,51 @@ func (s *Server) proxyReconnectConfig() (int, time.Duration) {
 	return max, time.Duration(interval) * time.Second
 }
 
+// proxyReconnectMaxBackoff returns the upper bound for the exponential
+// reconnect backoff. Missing, unparsable or out-of-range (1..86400) values fall
+// back to defaultProxyReconnectMaxBackoff so a bad setting can never disable
+// reconnects or schedule an absurdly distant retry.
+func (s *Server) proxyReconnectMaxBackoff() time.Duration {
+	secs := defaultProxyReconnectMaxBackoff
+	if s == nil || s.m == nil || s.m.pg == nil {
+		return time.Duration(secs) * time.Second
+	}
+	if v, ok, _ := s.m.pg.GetSetting(settingProxyReconnectMaxBackoff); ok {
+		if n, err := fmt.Sscanf(strings.TrimSpace(v), "%d", &secs); err != nil || n != 1 || secs < 1 || secs > maxProxyReconnectBackoffSeconds {
+			secs = defaultProxyReconnectMaxBackoff
+		}
+	}
+	return time.Duration(secs) * time.Second
+}
+
+// proxyReconnectBackoff returns the wait before the next reconnect attempt
+// after the given 1-based attempt failed: base * 2^(attempt-1), capped at
+// capDur. attempt <= 1 yields base (the initial wait before the first attempt).
+// It is a pure function and overflow-safe: the loop stops as soon as doubling
+// would exceed capDur, so a huge attempt value never shifts past int64.
+func proxyReconnectBackoff(attempt int, base, capDur time.Duration) time.Duration {
+	if base <= 0 {
+		return 0
+	}
+	if capDur < base {
+		capDur = base
+	}
+	if attempt <= 1 {
+		return base
+	}
+	d := base
+	for i := 1; i < attempt; i++ {
+		if d > capDur/2 {
+			return capDur
+		}
+		d *= 2
+		if d >= capDur {
+			return capDur
+		}
+	}
+	return d
+}
+
 func (s *Server) runProxyProbe(ctx context.Context, proxyRaw, caPEMPath string, probes []string, timeout time.Duration) egressProbeResult {
 	if s != nil && s.proxyProbe != nil {
 		return s.proxyProbe(ctx, proxyRaw, caPEMPath, probes, timeout)
@@ -156,7 +205,9 @@ func (s *Server) pauseProxyTask(taskID string, cause error) {
 		return
 	}
 	max, interval := s.proxyReconnectConfig()
-	now := time.Now().Add(interval).Unix()
+	// A fresh round starts before any attempt has failed, so the first probe
+	// waits one base interval (attempt 1 backoff).
+	now := time.Now().Add(proxyReconnectBackoff(1, interval, s.proxyReconnectMaxBackoff())).Unix()
 	lastError := truncateProxyError(cause)
 	transitioned, err := s.m.ApplyProxyPauseWithCallback(taskID, func() {
 		if s.engine != nil {
@@ -272,6 +323,7 @@ func (s *Server) proxyReconnectTick() {
 	}
 	now := time.Now().Unix()
 	max, interval := s.proxyReconnectConfig()
+	backoffCap := s.proxyReconnectMaxBackoff()
 	for _, t := range s.m.List() {
 		st := t.lifecycleSnapshot()
 		if isTerminalStatus(st.Status) {
@@ -311,7 +363,8 @@ func (s *Server) proxyReconnectTick() {
 		}
 		err := res.Error
 		exhausted := attempt >= max
-		next := time.Now().Add(interval).Unix()
+		delay := proxyReconnectBackoff(attempt, interval, backoffCap)
+		next := time.Now().Add(delay).Unix()
 		t.updateLifecycle(func(v *taskLifecycleState) {
 			if v.PauseReason != "paused_by_proxy" || v.ReconnectGeneration != round || v.ReconnectAttempt != attempt {
 				return
@@ -320,7 +373,9 @@ func (s *Server) proxyReconnectTick() {
 			v.ReconnectExhausted = exhausted
 			v.ReconnectLastError = err
 		})
-		log.Printf("[proxy] reconnect attempt %d/%d failed: %s", attempt, max, err)
+		// Claimed above, so this runs at most once per attempt even though the
+		// supervisor ticks every 500ms; next reconnect is gated by NextAt.
+		log.Printf("[proxy] reconnect attempt %d/%d failed (next in %s): %s", attempt, max, delay, err)
 	}
 }
 
@@ -354,6 +409,7 @@ func (s *Server) proxyReconnectSuccessWithGuard(expectedID string, expectedGener
 
 func (s *Server) proxyReconnectSuccessWithGuards(guards map[string]proxyReconnectGuard, afterAdmission func()) {
 	max, interval := s.proxyReconnectConfig()
+	backoffCap := s.proxyReconnectMaxBackoff()
 	s.scheduleMu.Lock()
 	defer s.scheduleMu.Unlock()
 	for _, t := range s.m.List() {
@@ -392,9 +448,10 @@ func (s *Server) proxyReconnectSuccessWithGuards(guards map[string]proxyReconnec
 			// only keep probing if the proxy pause is still eligible.
 			st := t.lifecycleSnapshot()
 			if proxyReconnectGuardMatches(st, guard) && !isTerminalStatus(st.Status) {
+				delay := proxyReconnectBackoff(guard.attempt, interval, backoffCap)
 				t.updateLifecycle(func(v *taskLifecycleState) {
 					v.ReconnectMax = max
-					v.ReconnectNextAt = time.Now().Add(interval).Unix()
+					v.ReconnectNextAt = time.Now().Add(delay).Unix()
 				})
 			}
 			log.Printf("[proxy] resume task %s: %v", t.ID, err)

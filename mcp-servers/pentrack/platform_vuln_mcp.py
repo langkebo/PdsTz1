@@ -15,7 +15,7 @@ platform-vuln MCP server —— 让 AI 渗透落库时直接写 PdsTz 平台漏�
   get_vulnerability     按 id 查单条
 
 配置(环境变量, 均可选):
-  PdsTz_DRT_URL / DESREDTEAM_BASE_URL  平台地址(默认 http://127.0.0.1:8787)
+  PdsTz_DRT_URL / DESREDTEAM_BASE_URL  平台地址(默认 http://127.0.0.1:18810)
   PdsTz_DRT_TOKEN / DESREDTEAM_TOKEN   固定 token
   PdsTz_DRT_USER / DESREDTEAM_USER     用户名(默认 PdsTz)
   PdsTz_DRT_PASSWORD / DESREDTEAM_PASSWORD 口令(用于登录换 token)
@@ -87,7 +87,7 @@ TOOLS = [
 ]
 
 _DEFAULTS = {
-    "url": "http://127.0.0.1:8787",
+    "url": "http://127.0.0.1:18810",
     "user": "PdsTz",
 }
 

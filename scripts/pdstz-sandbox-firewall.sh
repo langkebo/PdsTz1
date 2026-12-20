@@ -2,7 +2,7 @@
 # Close the host paths a sandbox container can use to reach PdsTz itself.
 # The recording proxy already refuses loopback, metadata, postgres and the
 # admin port. This script covers traffic that never enters the proxy:
-#   - packets from the sandbox bridge to the host's published :8787
+#   - packets from the sandbox bridge to the host's published :18810
 #   - packets routed from the sandbox bridge into the compose internal network
 #     (postgres, docker-socket-proxy, the PdsTz container)
 #   - packets toward the cloud metadata address
@@ -48,7 +48,7 @@ if [ "${1:-}" = "--cleanup" ]; then
       iptables -t filter -D DOCKER-USER -i "$sandbox_br" -o "$tun_dev" -j ACCEPT 2>/dev/null || true
       iptables -t filter -D DOCKER-USER -i "$sandbox_br" ! -o "$sandbox_br" -j REJECT 2>/dev/null || true
       iptables -t filter -D DOCKER-USER -i "$sandbox_br" -d 169.254.169.254/32 -j REJECT 2>/dev/null || true
-      iptables -t filter -D INPUT -i "$sandbox_br" -p tcp --dport 8787 -j REJECT 2>/dev/null || true
+      iptables -t filter -D INPUT -i "$sandbox_br" -p tcp --dport 18810 -j REJECT 2>/dev/null || true
       iptables -t filter -D DOCKER-USER -i "$sandbox_br" -j PdsTz_GW_FWD 2>/dev/null || true
       iptables -t filter -D INPUT -i "$sandbox_br" -j PdsTz_GW_INPUT 2>/dev/null || true
       iptables -t nat -D PREROUTING -i "$sandbox_br" -j PdsTz_GW_NAT 2>/dev/null || true
@@ -56,7 +56,7 @@ if [ "${1:-}" = "--cleanup" ]; then
       for internal_net in $(docker network ls --format '{{.Name}}' 2>/dev/null | awk '$0 == "pdstz-internal" || $0 ~ /[_-]pdstz-internal$/ {print}'); do
         for cidr in $(docker network inspect "$internal_net" --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}' 2>/dev/null || true); do
           case "$cidr" in *:*|"") continue ;; esac
-          iptables -t filter -D DOCKER-USER -i "$sandbox_br" -d "$cidr" -p tcp --dport 8788 -j RETURN 2>/dev/null || true
+          iptables -t filter -D DOCKER-USER -i "$sandbox_br" -d "$cidr" -p tcp --dport 18811 -j RETURN 2>/dev/null || true
           iptables -t filter -D DOCKER-USER -i "$sandbox_br" -d "$cidr" -j REJECT 2>/dev/null || true
         done
       done
@@ -100,7 +100,7 @@ if ! docker network inspect "$sandbox_net" >/dev/null 2>&1; then
 fi
 
 sandbox_br=$(bridge_for "$sandbox_net")
-ensure_top INPUT -i "$sandbox_br" -p tcp --dport 8787 -j REJECT
+ensure_top INPUT -i "$sandbox_br" -p tcp --dport 18810 -j REJECT
 
 # Optional transparent gateway mode (#218 Phase 3): allow traffic routed into
 # pdstz-tun0 (gVisor netstack) and reject any direct outbound NAT bypass.
@@ -118,17 +118,17 @@ if [ "${PdsTz_SANDBOX_TRANSPARENT:-false}" = "true" ] || [ "${PdsTz_SANDBOX_TRAN
 fi
 
 # If the PdsTz control-plane container is directly attached to pdstz-sandbox
-# (SNAT-free source IP attribution, #218), allow ONLY sandbox -> PdsTz :8788
+# (SNAT-free source IP attribution, #218), allow ONLY sandbox -> PdsTz :18811
 # (plus established return packets) while keeping enable_icc=false between
-# sandbox containers and explicitly rejecting :8787.
+# sandbox containers and explicitly rejecting :18810.
 pdstz_sbx_ip=""
 pdstz_ct=$(docker ps --filter "network=$sandbox_net" --format '{{.Names}}' | awk '/pdstz/ && !/pdstz-sbx-/ {print; exit}')
 if [ -n "$pdstz_ct" ]; then
   pdstz_sbx_ip=$(docker inspect "$pdstz_ct" --format "{{with index .NetworkSettings.Networks \"$sandbox_net\"}}{{.IPAddress}}{{end}}")
   if [ -n "$pdstz_sbx_ip" ]; then
-    ensure DOCKER-USER -i "$sandbox_br" -o "$sandbox_br" -d "$pdstz_sbx_ip/32" -p tcp --dport 8787 -j REJECT
+    ensure DOCKER-USER -i "$sandbox_br" -o "$sandbox_br" -d "$pdstz_sbx_ip/32" -p tcp --dport 18810 -j REJECT
     ensure DOCKER-USER -i "$sandbox_br" -o "$sandbox_br" -s "$pdstz_sbx_ip/32" -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
-    ensure DOCKER-USER -i "$sandbox_br" -o "$sandbox_br" -d "$pdstz_sbx_ip/32" -p tcp --dport 8788 -j ACCEPT
+    ensure DOCKER-USER -i "$sandbox_br" -o "$sandbox_br" -d "$pdstz_sbx_ip/32" -p tcp --dport 18811 -j ACCEPT
   fi
 fi
 
@@ -142,12 +142,12 @@ for internal_net in $internal_nets; do
   for internal_cidr in $(docker network inspect "$internal_net" --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}' 2>/dev/null || true); do
     case "$internal_cidr" in *:*|"") continue ;; esac
     ensure_top DOCKER-USER -i "$sandbox_br" -d "$internal_cidr" -j REJECT
-    # Only allow :8788 via internal_cidr when PdsTz is not directly attached to
-    # pdstz-sandbox (legacy published-port DNAT mode). Never allow :2375/:5432/:8787.
+    # Only allow :18811 via internal_cidr when PdsTz is not directly attached to
+    # pdstz-sandbox (legacy published-port DNAT mode). Never allow :2375/:5432/:18810.
     if [ -z "$pdstz_sbx_ip" ]; then
-      ensure_top DOCKER-USER -i "$sandbox_br" -d "$internal_cidr" -p tcp --dport 8788 -j RETURN
+      ensure_top DOCKER-USER -i "$sandbox_br" -d "$internal_cidr" -p tcp --dport 18811 -j RETURN
     else
-      iptables -t filter -D DOCKER-USER -i "$sandbox_br" -d "$internal_cidr" -p tcp --dport 8788 -j RETURN 2>/dev/null || true
+      iptables -t filter -D DOCKER-USER -i "$sandbox_br" -d "$internal_cidr" -p tcp --dport 18811 -j RETURN 2>/dev/null || true
     fi
   done
 done

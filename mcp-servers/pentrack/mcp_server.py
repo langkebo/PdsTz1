@@ -8,7 +8,7 @@ mcp_server.py — pentrack MCP stdio server(JSON-RPC 2.0,纯标准库零依赖)
 支持的 MCP 协议子集:
   initialize          -> 握手,返回协议版本/能力/服务信息
   notifications/initialized -> 忽略
-  tools/list          -> 返回 22 个工具定义
+  tools/list          -> 返回工具定义列表(数量以 tools/list 实际返回为准)
   tools/call          -> 执行工具,result.content[0].text 为 JSON 字符串
   ping                -> pong
   未知方法            -> error -32601

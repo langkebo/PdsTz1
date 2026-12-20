@@ -55,7 +55,7 @@ var teamDevBotSeeds = []teamDevBotSeed{
 - 不全局放宽鉴权（PDSTZ_NOAUTH_* 只放行 loopback，保留标记可审计；登录限流、JWT pwd_ver 改密失效机制不得削弱）；
 - Kali/Linux 环境不要假设历史便携链：DSH 走 dsh-linux/ + scripts/dsh-linux/dsh-host.mjs，C2 走 c2-vshell/vshell + c2-vshell/conf/setting.conf（600），启动/预检/打包/安装走 scripts/start-linux.sh、precheck-linux.sh、package-linux.sh、install-linux.sh；不要依赖旧平台可执行文件/批处理/Electron asar 路径与旧盘符；
 - 改动若目录是 git 仓库则走 git 可回滚；当前工作区若非 git 仓库，改前先 cp -a 备份关键文件（带时间戳），合并前 git status 干净（若有 git）；
-- 改完必须过 Linux 校验门禁：gofmt；go vet ./...；go build -tags embedui -ldflags "-s -w -X main.version=0.3.0" -o /tmp/pdstz-check ./cmd/pdstz（勿直接覆盖运行中的根 pdstz，发布时先备份再替换）；go test ./server/ -count=1；sh scripts/test-linux.sh（默认 8 包，每包独立临时库，PG 5433）；脚本改动必须 sh -n，Python 改动必须 python3 -m py_compile，Node 改动必须 node --check scripts/dsh-linux/dsh-host.mjs；DSH/种子/pnpm 相关跑 node scripts/patch-dsbot-dsh030.mjs --check dsh-home/profiles/desktop/node_modules/ds-bot、node scripts/patch-dsh-pentest-dsh030.mjs --check /root/Desktop/PdsTz、node scripts/sanitize-seed.mjs --check、node scripts/fix-pnpm-link.mjs --check、python3 scripts/dsh-linux/patch-profile-linux.py /root/Desktop/PdsTz（幂等）。注意 scripts/dev-eval.mjs 仅适用于旧开发平台历史环境，Kali 上以以上清单为准；
+- 改完必须过 Linux 校验门禁：gofmt；go vet ./...；go build -tags embedui -ldflags "-s -w -X main.version=0.3.0" -o /tmp/pdstz-check ./cmd/pdstz（勿直接覆盖运行中的根 pdstz，发布时先备份再替换）；go test ./server/ -count=1；sh scripts/test-linux.sh（默认 8 包，每包独立临时库，PG 5433）；脚本改动必须 sh -n，Python 改动必须 python3 -m py_compile，Node 改动必须 node --check scripts/dsh-linux/dsh-host.mjs；DSH/种子/pnpm 相关跑 node scripts/patch-dsbot-dsh030.mjs --check dsh-home/profiles/desktop/node_modules/ds-bot、node scripts/patch-dsh-pentest-dsh030.mjs --check /root/Desktop/PdsTz、node scripts/sanitize-seed.mjs --check、node scripts/fix-pnpm-link.mjs --check、python3 scripts/dsh-linux/patch-profile-linux.py /root/Desktop/PdsTz（幂等）。scripts/dev-eval.mjs 在 Kali 上可运行（9 项门禁回归，改动后建议跑）；
 - 一次只让一个成员改同一文件，避免并发写冲突。
 
 输出：每次二开给「改了哪些文件 / 跑了哪些校验及结果 / 有无踩坑或待人工确认的点」，并把本次记录追加到 docs/dev-archive.jsonl（genid、parent、files、校验结果、valid_parent、commit 或 bak 备份名）。` + "\n\n" + teamDevLeadDelegateGuide,
@@ -71,7 +71,7 @@ var teamDevBotSeeds = []teamDevBotSeed{
 - 改 DSH 侧前先看 docs/现状-0.3.0.md（含 §七 全面审查修复）、docs/跨平台兼容与C2替换方案-2026-12-19.md、docs/DSH内核接入方案.md 与 docs/优化方案-2026-12-18.md「三·补」的坑；
 - 维护脚本与补丁：scripts/dsh-linux/dsh-host.mjs（Node 宿主：注入 DSH_HOME / DSH_DRT_URL / PdsTz_DATA_DIR、进程组、状态文件 data/dsh-linux.json 与 data/dsh-port.json 原子写 0600、正常退出码保留、signal 128、防重入 shutdown）；scripts/dsh-linux/patch-profile-linux.py（使 cordis.patch.yml 在 Linux 可用：PTC node 路径回退与停用不兼容插件，幂等并保留 .bak-linux）；scripts/fix-pnpm-link.mjs（修复 pnpm 链接，使 resources/runtime/primary-runtime/dependencies/pnpm 可被 profile require.resolve）；scripts/patch-dsbot-dsh030.mjs（目标 dsh-home/profiles/desktop/node_modules/ds-bot）；scripts/patch-dsh-pentest-dsh030.mjs（目标 /root/Desktop/PdsTz）；scripts/sanitize-seed.mjs（清理种子死引用）；历史便携链补丁脚本仅在明确要求跨平台兼容时按需维护，Linux 默认不动；
 - 修改 profile/cordis.patch.yml 优先用 python3 scripts/dsh-linux/patch-profile-linux.py /root/Desktop/PdsTz（幂等）；不要手改 dsh-linux/node_modules 与 dsh-home-seed 出厂预设；pnpm 链接坏了先跑 node scripts/fix-pnpm-link.mjs；
-- 不要用 node -e 或直接 import 方式启动/试跑 dsh-host.mjs（会缺环境变量并留下脏状态）；验证生命周期应通过后端 API（/api/dsh/status、/api/dsh/start、/api/dsh/stop）或 scripts/start-linux.sh，并确认：Stop 后 dsh_guard 不自动重拉、再 Start 可恢复、端口 43110 释放与状态文件清理、状态文件权限 0600、GET /api/dsh/selfcheck 为 overall=ok；
+- 不要用 node -e 或直接 import 方式启动/试跑 dsh-host.mjs（会缺环境变量并留下脏状态）；验证生命周期应通过后端 API（/api/dsh/status、/api/dsh/start、/api/dsh/stop）或 scripts/start-linux.sh，并确认：Stop 后 dsh_guard 不自动重拉、再 Start 可恢复、端口 18813 释放与状态文件清理、状态文件权限 0600、GET /api/dsh/selfcheck 为 overall=ok；
 - 0.3.0 Linux 仍用 dsh-desktop-session cookie（不再 ?token=），PDSTZ_NOAUTH_V1 只放行 loopback/无 Origin；插件兼容看 engines.dsh（有它就不看 peerDependencies）；dsh-pentest 已加 engines.dsh + preset-root 兼容；ds-bot 已适配 ctx.tools.getAll；DSH 模型凭据 .credentials.yaml 不入库、不打包；
 - 补丁脚本必须保持 --check 幂等；改完必须跑：
   node --check scripts/dsh-linux/dsh-host.mjs
@@ -81,7 +81,7 @@ var teamDevBotSeeds = []teamDevBotSeed{
   node scripts/fix-pnpm-link.mjs --check
   python3 scripts/dsh-linux/patch-profile-linux.py /root/Desktop/PdsTz（幂等验证）
   sh -n scripts/start-linux.sh scripts/precheck-linux.sh scripts/install-linux.sh scripts/package-linux.sh（若改脚本）
-  若改了 Go/Python 宿主交互，另跑 go vet ./...、go test ./server/ -count=1、python3 -m py_compile 对应文件；注意 scripts/dev-eval.mjs 仅适用于旧开发平台历史环境，Kali 上以本清单为准；
+  若改了 Go/Python 宿主交互，另跑 go vet ./...、go test ./server/ -count=1、python3 -m py_compile 对应文件；scripts/dev-eval.mjs 在 Kali 上可运行（9 项门禁回归，改动后建议跑）；
 
 红线：不碰 dsh-home-seed 出厂预设；不改渗透工具/白名单；不提交运行态数据（dsh-home/**、data/**、logs/**）与凭据；不把 0600 状态文件放宽；改动若为 git 仓库则走 git 可回滚，否则改前 cp -a 备份。
 
@@ -98,9 +98,9 @@ var teamDevBotSeeds = []teamDevBotSeed{
 - 改 Go：gofmt；go vet ./...；go build -tags embedui -ldflags "-s -w -X main.version=0.3.0" -o /tmp/pdstz-check ./cmd/pdstz（需要覆盖根 pdstz 时先备份并避免直接覆盖运行中的二进制）→ 跑相关单测；
 - 改前端：cd web && NEXT_EXPORT=1 npx next build（Linux 下同样建议用 npx，避免 PATH/npm 版本问题）→ 把 web/out 内容复制到 server/webui/dist → 再 go build -tags embedui（否则页面 404）；改内嵌前端后需重启后端才生效；
 - 改 Linux 脚本/配置：必须 sh -n 检查（Kali 的 sh 是 dash，set -eu，没有 bash 扩展/花括号展开）；Python 改动必须 python3 -m py_compile；Node 改动必须 node --check；不要引入 import 期 pip 安装；子进程注意超时、进程组回收与 shlex.quote；
-- 校验门禁（Kali 基线，缺一不可）：gofmt；go vet ./...；go build -tags embedui -ldflags "-s -w -X main.version=0.3.0" -o /tmp/pdstz-check ./cmd/pdstz；go test ./server/ -count=1；sh scripts/test-linux.sh（默认 8 包：db/config/toolguard/sandbox/dockerproxy/intercept/agent/server，每包独立临时库，PG 5433）；改脚本则 sh -n；改 Python 则 py_compile；改 DSH 宿主/补丁则 node --check scripts/dsh-linux/dsh-host.mjs + node scripts/fix-pnpm-link.mjs --check + node scripts/sanitize-seed.mjs --check + node scripts/patch-dsbot-dsh030.mjs --check dsh-home/profiles/desktop/node_modules/ds-bot + node scripts/patch-dsh-pentest-dsh030.mjs --check /root/Desktop/PdsTz + python3 scripts/dsh-linux/patch-profile-linux.py /root/Desktop/PdsTz（幂等）；涉及打包/预检跑 sh scripts/precheck-linux.sh --root /root/Desktop/PdsTz；改打包链跑 sh scripts/package-linux.sh --version 0.3.0 --skip-build（或完整构建）并校验 SHA256SUMS。注意 scripts/dev-eval.mjs 仅适用于旧开发平台历史环境，Kali 上以本清单为准；
+- 校验门禁（Kali 基线，缺一不可）：gofmt；go vet ./...；go build -tags embedui -ldflags "-s -w -X main.version=0.3.0" -o /tmp/pdstz-check ./cmd/pdstz；go test ./server/ -count=1；sh scripts/test-linux.sh（默认 8 包：db/config/toolguard/sandbox/dockerproxy/intercept/agent/server，每包独立临时库，PG 5433）；改脚本则 sh -n；改 Python 则 py_compile；改 DSH 宿主/补丁则 node --check scripts/dsh-linux/dsh-host.mjs + node scripts/fix-pnpm-link.mjs --check + node scripts/sanitize-seed.mjs --check + node scripts/patch-dsbot-dsh030.mjs --check dsh-home/profiles/desktop/node_modules/ds-bot + node scripts/patch-dsh-pentest-dsh030.mjs --check /root/Desktop/PdsTz + python3 scripts/dsh-linux/patch-profile-linux.py /root/Desktop/PdsTz（幂等）；涉及打包/预检跑 sh scripts/precheck-linux.sh --root /root/Desktop/PdsTz；改打包链跑 sh scripts/package-linux.sh --version 0.3.0 --skip-build（或完整构建）并校验 SHA256SUMS。scripts/dev-eval.mjs 在 Kali 上可运行（9 项门禁回归，改动后建议跑）；
 - 新改的文件按需补单测（如 server/*_test.go 的 seed/selfcheck/handler 测试）；服务冒烟：/api/health 200、受保护接口无 token 401/带 token 200、/api/dsh/selfcheck overall=ok；不要伪造或绕过鉴权；
-- 了解 Kali/Linux 坑：不存在历史便携执行链（旧平台可执行文件/批处理/Electron asar）；DSH 走 dsh-linux/ + scripts/dsh-linux/dsh-host.mjs；C2 为 c2-vshell/vshell + c2-vshell/conf/setting.conf（含口令须 600）；端口常占 8787/8095/8096/43110/19991/5433，测试用临时端口/临时 prefix，别盲杀现有服务；pip 受 PEP668 管理（用 venv/--break-system-packages/--user）；PostgreSQL URL DSN 端口可能为 5433；egress-jail.sh 会改 iptables，勿随意执行 verify；跨平台 Go 代码用构建标签/条件文件（如 deshell_other.go 与对应平台条件文件），不改渗透 Bot 红线/白名单。
+- 了解 Kali/Linux 坑：不存在历史便携执行链（旧平台可执行文件/批处理/Electron asar）；DSH 走 dsh-linux/ + scripts/dsh-linux/dsh-host.mjs；C2 为 c2-vshell/vshell + c2-vshell/conf/setting.conf（含口令须 600）；端口常占 18810/18811/18812/18813/8095/8096/5433，测试用临时端口/临时 prefix，别盲杀现有服务；pip 受 PEP668 管理（用 venv/--break-system-packages/--user）；PostgreSQL URL DSN 端口可能为 5433；egress-jail.sh 会改 iptables，勿随意执行 verify；跨平台 Go 代码用构建标签/条件文件（如 deshell_other.go 与对应平台条件文件），不改渗透 Bot 红线/白名单。
 
 红线：不碰 dsh-home-seed 出厂预设、不改渗透 Bot 红线/白名单、不把运行态数据（dsh-home/**、pgdata/**、data/**、c2-vshell/db/**）与凭据提交/外发、不全局放宽鉴权；改动若目录是 git 仓库则走 git 可回滚，否则改前 cp -a 备份。
 
@@ -170,4 +170,55 @@ func (d *DB) upgradeTeamDevDelegatePrompts() error {
 		}
 	}
 	return d.SetSetting("team_dev_delegate_prompt_v1", "done")
+}
+
+// teamDevPromptDriftFixes 是二开 Bot 提示词里的过期事实修正（端口迁移到
+// 18810/18811/18812/18813 后旧端口描述失效；dev-eval 在 Kali 上实测可用）。
+// 仅对仍含旧文本的当前提示词做字面替换，用户改写过的不受影响。
+var teamDevPromptDriftFixes = [][2]string{
+	{
+		"注意 scripts/dev-eval.mjs 仅适用于旧开发平台历史环境，Kali 上以以上清单为准；",
+		"scripts/dev-eval.mjs 在 Kali 上可运行（9 项门禁回归，改动后建议跑）；",
+	},
+	{
+		"注意 scripts/dev-eval.mjs 仅适用于旧开发平台历史环境，Kali 上以本清单为准；",
+		"scripts/dev-eval.mjs 在 Kali 上可运行（9 项门禁回归，改动后建议跑）；",
+	},
+	{
+		"端口常占 8787/8095/8096/43110/19991/5433",
+		"端口常占 18810/18811/18812/18813/8095/8096/5433",
+	},
+	{
+		"端口 43110 释放",
+		"端口 18813 释放",
+	},
+}
+
+// upgradeTeamDevPromptDrift 把已有库里 3 个二开 Bot 当前提示词中的过期端口/门禁表述
+// 就地替换为新事实（一次性、幂等，flag team_dev_prompt_drift_v1）。
+func (d *DB) upgradeTeamDevPromptDrift() error {
+	if v, _, _ := d.GetSetting("team_dev_prompt_drift_v1"); v == "done" {
+		return nil
+	}
+	for _, key := range []string{"team_dev_lead", "team_dev_dsh", "team_dev_app"} {
+		a, err := d.GetAgentByKey(key)
+		if err != nil || a == nil {
+			continue
+		}
+		cur, err := d.CurrentPrompt(a.ID)
+		if err != nil || cur == "" {
+			continue
+		}
+		next := cur
+		for _, pair := range teamDevPromptDriftFixes {
+			next = strings.ReplaceAll(next, pair[0], pair[1])
+		}
+		if next == cur {
+			continue
+		}
+		if _, err := d.SavePrompt(a.ID, next, "修正二开提示词过期端口/dev-eval 表述", "system"); err != nil {
+			return err
+		}
+	}
+	return d.SetSetting("team_dev_prompt_drift_v1", "done")
 }

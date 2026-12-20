@@ -5,8 +5,8 @@
   "skill_dir": "skills",
   "dsh": {
     "dsh_home": ".",
-    "dsh_port": 43110,
-    "dsh_exe": "PdsTzTeam.exe",
+    "dsh_port": 18813,
+    "dsh_exe": "scripts/dsh-linux/dsh-host.mjs",
     "dsh_auto_start": false
   },
   "deshell": {

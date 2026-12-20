@@ -123,3 +123,26 @@ config.json.bak-*
 
 # 本地工具状态（不入 git）
 /.workbuddy/
+# 运行期日志
+/logs/
+
+# ===== 二开临时产物（打包输出/提取参考/校验日志，不入库）=====
+# 打包/发布产物（build/stage 输出，体积大）
+/output/
+
+# reference/ 顶层提取产物（反编译/剥离/分段提取结果；originals 源码在 reference/original-dshbot/ 下，不受影响）
+/reference/*.orig
+/reference/*.stripped.js
+/reference/*.extracted.js
+
+# 校验/测试运行日志（根层临时日志 + verify-*.log）
+/*.log
+verify-*.log
+
+# 源码改动前的本地备份（如 server/*.go.bak-<日期时间>）
+*.bak-*
+
+# ===== 二进制文档（.docx 不便于 diff，暂不入库；如需入库请显式 git add -f）=====
+*.docx
+*.docx.bak
+*.docx.bak-*

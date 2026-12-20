@@ -27,6 +27,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -38,6 +39,16 @@ const (
 	selfcheckFile       = "selfcheck.json"
 	selfcheckRPCTimeout = 15 * time.Second
 	selfcheckWaitDSH    = 90 * time.Second
+	// Linux 分支：DSH 就绪后仍有短暂的内部初始化窗口，首次 session/list 可能超时。
+	// 对 runner 探针做短间隔重试，避免「就绪后 1 秒打一枪就判 degraded」的误报。
+	selfcheckProbeAttempts = 6
+)
+
+// 重试间隔与复检延迟做成包级 var：生产默认值见下，单测可置 0/极小值避免真睡。
+var (
+	selfcheckProbeRetryDelay = 5 * time.Second
+	// runner 仍失败时安排一次延迟复检，让结果自愈（无需人工重启）。
+	selfcheckRecheckDelay = 60 * time.Second
 )
 
 // SelfcheckItem 是单个检查项的结论。
@@ -117,6 +128,20 @@ func (s *Server) runSelfcheckAsync() {
 				log.Printf("[selfcheck] notes: %s", strings.Join(r.Notes, "; "))
 			}
 			s.saveSelfcheck(r)
+			// Linux：首轮 runner 失败时延迟复检一次，避免自检长期停留 degraded。
+			if !r.Runner.OK {
+				go func() {
+					time.Sleep(selfcheckRecheckDelay)
+					if st := s.dsh.status(); !st.Running || st.URL == "" {
+						return
+					}
+					r2 := s.runSelfcheck()
+					log.Printf("[selfcheck] recheck overall=%s runner=%v", r2.Overall, r2.Runner.OK)
+					if len(r2.Notes) > 0 {
+						log.Printf("[selfcheck] recheck notes: %s", strings.Join(r2.Notes, "; "))
+					}
+				}()
+			}
 			return
 		}
 		deadline := time.Now().Add(selfcheckWaitDSH)
@@ -185,6 +210,7 @@ func (s *Server) runSelfcheck() *SelfcheckResult {
 	r.Checks["seed_drift"] = staticCheckSeedDrift(home)
 	r.Checks["vendor_tgz"] = staticCheckVendorTgz(home)
 	r.Checks["pentest_dsh030"] = staticCheckPentest030(home)
+	r.Checks["bot_model_effort"] = staticCheckBotModelEffort(home)
 
 	st := s.dsh.status()
 	if !st.Running || st.URL == "" {
@@ -233,6 +259,7 @@ func (s *Server) runSelfcheckLinux(r *SelfcheckResult) *SelfcheckResult {
 	r.Checks["seed_drift"] = staticCheckSeedDrift(home)
 	r.Checks["vendor_tgz"] = staticCheckVendorTgz(home)
 	r.Checks["pentest_dsh030"] = staticCheckPentest030(home)
+	r.Checks["bot_model_effort"] = staticCheckBotModelEffort(home)
 	r.Checks[c2SelfcheckKey] = staticCheckC2Backend(s.deshell)
 	r.Notes = append(r.Notes, "platform=linux")
 
@@ -364,9 +391,23 @@ func selfcheckViaGatewayLinux(baseURL string) SelfcheckItem {
 	fail := func(msg string) SelfcheckItem {
 		return SelfcheckItem{OK: false, Detail: msg, Duration: time.Since(t0).Round(time.Millisecond).String()}
 	}
-	code, body, err := dshRPC(baseURL, "session/list", map[string]any{"_request": map[string]any{}})
+	// 重试：DSH 刚就绪时首次 RPC 可能超时，短间隔重试若干次再判定失败。
+	var (
+		code int
+		body string
+		err  error
+	)
+	for attempt := 1; attempt <= selfcheckProbeAttempts; attempt++ {
+		code, body, err = dshRPC(baseURL, "session/list", map[string]any{"_request": map[string]any{}})
+		if err == nil && code == 200 {
+			break
+		}
+		if attempt < selfcheckProbeAttempts {
+			time.Sleep(selfcheckProbeRetryDelay)
+		}
+	}
 	if err != nil {
-		return fail("session/list RPC 失败: " + err.Error())
+		return fail("session/list RPC 失败(已重试 " + strconv.Itoa(selfcheckProbeAttempts) + " 次): " + err.Error())
 	}
 	if code != 200 {
 		return fail(fmt.Sprintf("session/list http %d: %s", code, truncate(body, 200)))
@@ -393,7 +434,13 @@ func selfcheckViaGatewayLinux(baseURL string) SelfcheckItem {
 	}
 }
 
+// c2SelfcheckWait 是 C2 后端自检等待面板端口就绪的上限。vshell 由后端异步拉起，
+// 实测端口就绪比自检晚（可达 ~10s 以上）；自检只在启动时跑一次，不等会把「启动中」
+// 误判为 degraded 并一直挂到下次重启。
+const c2SelfcheckWait = 30 * time.Second
+
 // staticCheckC2Backend 检查 C2 后端（Linux=vshell / Windows=DesShell）是否可用。
+// Configured 且进程已拉起、端口尚未监听（Error 为空）时短轮询等它就绪再判定。
 func staticCheckC2Backend(b c2Backend) SelfcheckItem {
 	if b == nil {
 		return SelfcheckItem{OK: false, Detail: "C2 后端未初始化"}
@@ -402,6 +449,13 @@ func staticCheckC2Backend(b c2Backend) SelfcheckItem {
 	name := b.Name()
 	if !st.Configured {
 		return SelfcheckItem{OK: false, Detail: fmt.Sprintf("C2 后端 %s 未配置（找不到可执行/面板地址）", name)}
+	}
+	if !st.Running && st.Error == "" {
+		deadline := time.Now().Add(c2SelfcheckWait)
+		for !st.Running && st.Error == "" && time.Now().Before(deadline) {
+			time.Sleep(500 * time.Millisecond)
+			st = b.Status()
+		}
 	}
 	if !st.Running {
 		d := fmt.Sprintf("C2 后端 %s 已配置但未运行（%s）", name, st.URL)
@@ -691,6 +745,71 @@ func staticCheckSeed(home string) SelfcheckItem {
 		return SelfcheckItem{OK: false, Detail: "缺少出厂 seed: " + seed}
 	}
 	return SelfcheckItem{OK: true, Detail: "出厂 seed 存在"}
+}
+
+// staticCheckBotModelEffort 检查出厂 seed 与运行态里每个 Bot 都显式配置了
+// model / effort（2026-12-19 修复：信息收集、C2 缺 model+effort，pentestdb 缺 effort）。
+// 缺 model 会让 ds-bot 的 desiredModel() 返回 undefined → 会话停在模型选择卡、
+// Bot 不自动应答；缺 effort 让思考强度栏空白。seed 与运行态都查，避免「绿着复发」。
+// 任一份缺失即判 degraded；文件不存在时跳过（seed 缺失已由 staticCheckSeed 负责）。
+func staticCheckBotModelEffort(home string) SelfcheckItem {
+	if home == "" {
+		return SelfcheckItem{OK: false, Detail: "DSH 安装目录未知"}
+	}
+	paths := []struct {
+		label string
+		file  string
+	}{
+		{"seed", filepath.Join(home, "dsh-home-seed", "bot", "state.json")},
+		{"run", filepath.Join(home, "dsh-home", "bot", "state.json")},
+	}
+	checked := 0
+	bad := []string{}
+	for _, p := range paths {
+		if !fileExists(p.file) {
+			continue
+		}
+		checked++
+		b, err := os.ReadFile(p.file)
+		if err != nil {
+			bad = append(bad, p.label+": 读取失败 "+err.Error())
+			continue
+		}
+		var doc struct {
+			Bots map[string]struct {
+				Name   string `json:"name"`
+				Model  string `json:"model"`
+				Effort string `json:"effort"`
+			} `json:"bots"`
+		}
+		if err := json.Unmarshal(b, &doc); err != nil {
+			bad = append(bad, p.label+": JSON 解析失败 "+err.Error())
+			continue
+		}
+		if len(doc.Bots) == 0 {
+			bad = append(bad, p.label+": bots 为空")
+			continue
+		}
+		for _, bot := range doc.Bots {
+			name := bot.Name
+			if name == "" {
+				name = "未命名"
+			}
+			if bot.Model == "" {
+				bad = append(bad, p.label+"/"+name+": 缺 model")
+			}
+			if bot.Effort == "" {
+				bad = append(bad, p.label+"/"+name+": 缺 effort")
+			}
+		}
+	}
+	if checked == 0 {
+		return SelfcheckItem{OK: true, Detail: "seed/运行态 state.json 不在（跳过）"}
+	}
+	if len(bad) > 0 {
+		return SelfcheckItem{OK: false, Detail: "Bot 模型/强度缺失: " + strings.Join(bad, "; ")}
+	}
+	return SelfcheckItem{OK: true, Detail: "seed 与运行态全部 Bot 均有 model/effort"}
 }
 
 // staticCheckSeedDrift 检查 seed 与运行态是否漂移（问题 15）。

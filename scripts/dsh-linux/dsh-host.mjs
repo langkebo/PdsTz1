@@ -23,7 +23,7 @@
 //   PdsTz_DSH_RUNTIME    抽出的运行时目录（默认 <root>/dsh-linux）
 //   PdsTz_DSH_HOME       DSH_HOME（默认 <root>/dsh-home）
 //   PdsTz_DSH_PRIMARY    primary-runtime 目录（默认 <root>/resources/runtime/primary-runtime）
-//   PdsTz_DSH_DRT_URL    回连地址（默认 http://127.0.0.1:${PdsTz_PORT:-8787}）
+//   PdsTz_DSH_DRT_URL    回连地址（默认 http://127.0.0.1:${PdsTz_PORT:-18810}）
 //   PdsTz_DATA_DIR       数据目录（默认 <root>/data）
 
 import { spawn, spawnSync } from "node:child_process";
@@ -128,7 +128,11 @@ delete env.ELECTRON_RUN_AS_NODE;
 env.DSH_HOME = dshHome;
 env.DSH_DESKTOP_NODE_EXECUTABLE = process.execPath;
 env.DSH_PRIMARY_RUNTIME = primaryRuntime;
-env.DSH_PYTHON = process.env.DSH_PYTHON || "python3";
+// Linux：系统 python3；Windows：随包 python.exe（dsh-host.mjs 现在也用于 Windows）。
+const bundledPython = join(primaryRuntime, "dependencies", "python", "python.exe");
+env.DSH_PYTHON =
+  process.env.DSH_PYTHON ||
+  (process.platform === "win32" && existsSync(bundledPython) ? bundledPython : "python3");
 env.DSH_PENTRACK_DIR = (process.env.DSH_PENTRACK_DIR || join(root, "resources", "pentrack"))
   .replace(/\\/g, "/");
 env.DSH_PENTRACK_DB = (
@@ -138,7 +142,7 @@ env.DSH_PLATFORM_DB = (
   process.env.DSH_PLATFORM_DB || join(dataDir, "dsh-linux", "conversations.db")
 ).replace(/\\/g, "/");
 env.DSH_DRT_URL =
-  process.env.DSH_DRT_URL || `http://127.0.0.1:${process.env.PdsTz_PORT || "8787"}`;
+  process.env.DSH_DRT_URL || `http://127.0.0.1:${process.env.PdsTz_PORT || "18810"}`;
 // Electron 主进程原本会注入客户端版本；纯 Node 宿主不设会让 telemetry 插件
 // 因 serviceVersion 为空而 pending。这里从 dsh-desktop-host 的 package.json 读取。
 if (!env.DSH_CLIENT_VERSION) {
@@ -160,7 +164,9 @@ env.PATH = `${dirname(process.execPath)}${delimiter}${process.env.PATH || ""}`;
 // Linux 启动前置（幂等，失败仅告警不阻断）：
 //   1) fix-dsh-linux：把从 Windows 迁移来的 dsh-home 本地化（workspace.json 路径、
 //      会话 header.cwd 与 projectKey 目录，否则 Bot 会话解析失败、模型/思考强度不显示）；
-//   2) reframe-sessions：旧版单帧会话日志重分帧（首帧必须仅为 header 行，否则被判 corrupt）。
+//   2) reframe-sessions：旧版单帧会话日志重分帧（首帧必须仅为 header 行，否则被判 corrupt）；
+//   3) fix-bot-model-effort：补齐旧 Bot 缺失的 model/effort（信息收集/C2/pentestdb），
+//      否则这些 Bot 停在模型选择卡、不自动应答（2026-12-19 修复）。
 function runPrep(label, script, prepArgs) {
   if (!existsSync(script)) {
     log("warn", `prep ${label}: 缺少脚本 ${script}`);
@@ -181,12 +187,17 @@ function runPrep(label, script, prepArgs) {
     log("warn", `prep ${label} 失败: ${e?.message || e}`);
   }
 }
-runPrep("fix-dsh-linux", join(root, "scripts", "dsh-linux", "fix-dsh-linux.mjs"), [root]);
-runPrep("reframe-sessions", join(root, "scripts", "src-tools", "reframe-sessions.mjs"), [
-  dshHome,
-  "--apply",
-  "--quiet",
-]);
+// fix-dsh-linux / reframe-sessions 是「Windows→Linux 迁移 + 旧版单帧会话」专用，
+// 在 Windows 上跑会把 dsh-home 路径与会话改写成本机 Linux 形态，故仅非 Windows 执行。
+if (process.platform !== "win32") {
+  runPrep("fix-dsh-linux", join(root, "scripts", "dsh-linux", "fix-dsh-linux.mjs"), [root]);
+  runPrep("reframe-sessions", join(root, "scripts", "src-tools", "reframe-sessions.mjs"), [
+    dshHome,
+    "--apply",
+    "--quiet",
+  ]);
+}
+runPrep("fix-bot-model-effort", join(root, "scripts", "fix-bot-model-effort.mjs"), ["--root", root]);
 
 const args = [
   "--expose-internals",

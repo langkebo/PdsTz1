@@ -329,9 +329,13 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 	initDisciplinePolicy(s)
 	// DSH 运行目录的 MCP 双写目标校正（8080 → PdsTz 端口，幂等）。
 	ensureDSHCordisPatch()
+	// 启动时补齐旧 Bot 缺失的 model/effort（信息收集/C2/pentestdb，幂等、非阻断）。
+	go ensureBotModelEffort()
 	// 启动时同步一次双写配置（P2-9）：签发短时服务 token 覆盖旧的口令配置。
+	// 同时拉起后台续期器（12h 一次），避免长运行且不登录时 token 过期导致双写静默 skip。
 	if m.pg != nil {
 		s.syncDualWriteConfig()
+		s.startDualWriteTokenRenewer()
 	}
 	// DSH 自动拉起（P0）：显式开启 PdsTz_DSH_AUTOSTART / dsh.dsh_auto_start 且配置了
 	// DSH_HOME 时，在后台拉起 DSH 内核（不阻塞启动；失败只记日志，不影响主服务）。
@@ -1381,7 +1385,9 @@ func (s *Server) Handler() http.Handler {
 	top := http.NewServeMux()
 	top.HandleFunc(mcpEndpointPath, s.serveMCP)
 	top.Handle("/", s.requireBasicAuth(root))
-	return s.blockSandboxAdminAccess(top)
+	// Wrap outermost so even blockSandboxAdminAccess rejections carry the
+	// baseline security headers.
+	return securityHeaders(s.blockSandboxAdminAccess(top))
 }
 
 // --- handlers ---

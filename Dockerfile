@@ -33,6 +33,6 @@ COPY skills/ /app/skills/
 RUN mkdir -p /app/data && chown -R 1000:1000 /app
 # data/（SQLite + jwt.key）持久化点
 VOLUME ["/app/data"]
-EXPOSE 8787 8788
+EXPOSE 18810 18811
 ENTRYPOINT ["/app/start.sh"]
-CMD ["-addr", ":8787", "-proxy", ":8788"]
+CMD ["-addr", ":18810", "-proxy", ":18811"]

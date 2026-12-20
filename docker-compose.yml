@@ -188,8 +188,8 @@ services:
       PdsTz_SANDBOX_DNS: ${PdsTz_SANDBOX_DNS:-}
       PdsTz_GATEWAY_TOKEN: ${PdsTz_GATEWAY_TOKEN:-}
     ports:
-      - "8787:8787"
-      - "8788:8788"
+      - "18810:18810"
+      - "18811:18811"
     volumes:
       # 把数据目录（含 jwt.key、SQLite 等）绑定到项目根目录的 data/，
       # 方便在宿主机直接查看/备份，容器重建也不丢。
@@ -230,8 +230,8 @@ services:
       - /dev/net/tun:/dev/net/tun
     environment:
       TZ: Asia/Shanghai
-      PdsTz_GATEWAY_CONTROL_URL: http://127.0.0.1:8787
-      PdsTz_GATEWAY_MITM_ADDR: 127.0.0.1:8788
+      PdsTz_GATEWAY_CONTROL_URL: http://127.0.0.1:18810
+      PdsTz_GATEWAY_MITM_ADDR: 127.0.0.1:18811
       PdsTz_GATEWAY_TOKEN: ${PdsTz_GATEWAY_TOKEN:-}
       PdsTz_GATEWAY_MODE: ${PdsTz_GATEWAY_MODE:-tun}
       PdsTz_SANDBOX_SUBNET: ${PdsTz_SANDBOX_SUBNET:-172.30.0.0/16}

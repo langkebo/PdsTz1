@@ -27,7 +27,7 @@ let rootDir = process.env.PDSTZ_ROOT || path.dirname(HERE)
 const ri = args.indexOf('--root')
 if (ri >= 0 && args[ri + 1]) rootDir = path.resolve(args[ri + 1])
 
-const GO = process.env.PDSTZ_GO || 'C:/Users/tzd/sdk/go/bin/go.exe'
+const GO = process.env.PDSTZ_GO || (process.platform === 'win32' ? 'C:/Users/tzd/sdk/go/bin/go.exe' : 'go')
 const NODE = process.env.PDSTZ_NODE || process.execPath
 
 function run(label, cmd, cmdArgs, opts = {}) {
@@ -55,7 +55,7 @@ results.push(run('go-build', GO, ['build', '-tags', 'embedui', '-o', 'pdstz.exe'
 results.push(
   run('go-test', GO, [
     'test', './server/', './db/',
-    '-run', 'TestEnsureDSHSeed|TestStaticCheckSeedAndDrift|TestStaticCheckVendorTgz|TestStaticCheckPentest030|TestEnvWithoutElectronRunAsNode|TestTeamDevBotSeedsShape',
+    '-run', 'TestEnsureDSHSeed|TestStaticCheckSeedAndDrift|TestStaticCheckVendorTgz|TestStaticCheckPentest030|TestStaticCheckBotModelEffort|TestDualWriteTokenRenew|TestEnvWithoutElectronRunAsNode|TestTeamDevBotSeedsShape',
     '-count=1',
   ])
 )
@@ -65,6 +65,7 @@ for (const sc of [
   'patch-dsbot-dsh030.mjs',
   'patch-dsh-pentest-dsh030.mjs',
   'sanitize-seed.mjs',
+  'fix-bot-model-effort.mjs',
   'fix-pnpm-link.mjs',
 ]) {
   const script = path.join(rootDir, 'scripts', sc)

@@ -591,7 +591,8 @@ func (m *Manager) recordNetworkCIDRs(netInfo *dockerNetworkInspect) {
 	if proxyHost != "" {
 		m.mu.Lock()
 		if m.cfg.ProxyURL == "" || strings.EqualFold(m.cfg.ProxyURL, "auto") {
-			m.cfg.ProxyURL = "http://" + proxyHost + ":8788"
+			// 2026-12-20：默认流量代理端口随主端口段调整到 18811。
+			m.cfg.ProxyURL = "http://" + proxyHost + ":18811"
 		}
 		m.mu.Unlock()
 	}

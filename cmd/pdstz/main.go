@@ -62,9 +62,11 @@ func main() {
 
 func run() int {
 	var (
-		addr    = flag.String("addr", ":8787", "HTTP listen address")
+		// 2026-12-20：默认端口改用 18810 段（18810 后端 / 18811 流量代理 / 18812 代理池 /
+		// 18813 DSH），避开定制武器库里的 ARTEX(8787)、破军(8788) 等其它项目端口。
+		addr    = flag.String("addr", ":18810", "HTTP listen address")
 		dataDir = flag.String("data", filepath.Join(config.BaseDir(), "data"), "data directory for SQLite stores (default: data/ next to the executable)")
-		proxy   = flag.String("proxy", "127.0.0.1:8788", "traffic recording proxy address (empty to disable)")
+		proxy   = flag.String("proxy", "127.0.0.1:18811", "traffic recording proxy address (empty to disable)")
 	)
 	flag.Parse()
 

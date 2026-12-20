@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"log"
 	"os"
@@ -89,4 +90,40 @@ func (s *Server) syncDualWriteConfig() {
 		}
 		log.Printf("[dualwrite] 双写配置已同步（服务 token，有效期 %s）: %s", serviceTokenTTL, p)
 	}
+}
+
+// dualWriteTokenRenewInterval 双写服务 token 的续期间隔：TTL 的一半（12h）。
+// 原机制仅在登录/改密/服务启动时签发一次；服务长运行且期间无人登录时，
+// 24h TTL 过期后 pentrack/platform-vuln 的双写会静默 skip（"落库成功但平台看不到"）。
+const dualWriteTokenRenewInterval = serviceTokenTTL / 2
+
+// runDualWriteTokenRenewer 按 interval 周期性重签双写服务 token，直到 ctx 结束。
+// interval 独立成参数便于单测注入短间隔；生产由 startDualWriteTokenRenewer 调用。
+func (s *Server) runDualWriteTokenRenewer(ctx context.Context, interval time.Duration) {
+	if s == nil || len(s.jwtKey) == 0 || interval <= 0 || ctx == nil {
+		return
+	}
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			s.syncDualWriteConfig()
+		}
+	}
+}
+
+// startDualWriteTokenRenewer 在后台启动续期器（12h 一次，非阻断）。
+// s.ctx 在运行态可能为 nil，此时退化为进程级 context，不影响续期。
+func (s *Server) startDualWriteTokenRenewer() {
+	if s == nil {
+		return
+	}
+	ctx := s.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	go s.runDualWriteTokenRenewer(ctx, dualWriteTokenRenewInterval)
 }

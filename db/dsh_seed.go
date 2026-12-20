@@ -93,7 +93,7 @@ func dshSeedEnv(name string) map[string]string {
 	switch name {
 	case "pentrack":
 		return map[string]string{
-			// 双写目标 = PdsTz 自身（端口来自配置/环境变量，默认 8787）
+			// 双写目标 = PdsTz 自身（端口来自配置/环境变量，默认 18810）
 			"PENTRACK_DRT_URL":    "http://127.0.0.1:" + selfPort(),
 			"DESREDTEAM_BASE_URL": "http://127.0.0.1:" + selfPort(),
 			// 双写默认开启；口令留空（由用户在「系统 → MCP」页或 .drt_config.json 填）
@@ -140,14 +140,14 @@ func dshSeedEnv(name string) map[string]string {
 	return nil
 }
 
-// selfPort 返回本进程的监听端口（取 PdsTz_PORT 环境变量，默认 8787）。
+// selfPort 返回本进程的监听端口（取 PdsTz_PORT 环境变量，默认 18810）。
 // 后端启动时会把 -addr 的端口写进 PdsTz_PORT（见 cmd/pdstz/main.go），
 // 因此这里能拿到真实端口（非默认端口部署时双写目标也不会错）。
 func selfPort() string {
 	if v := strings.TrimSpace(os.Getenv("PdsTz_PORT")); v != "" {
 		return v
 	}
-	return "8787"
+	return "18810"
 }
 
 // resolvePythonForMCP 解析 MCP server 使用的 Python 解释器：

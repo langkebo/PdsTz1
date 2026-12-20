@@ -1,10 +1,15 @@
 package server
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // TestEnvWithoutElectronRunAsNode 验证剥离 ELECTRON_RUN_AS_NODE（大小写不敏感）。
@@ -94,5 +99,147 @@ func TestStaticCheckPentest030(t *testing.T) {
 	}
 	if it := staticCheckPentest030(root); !it.OK {
 		t.Fatalf("expected engines ok: %+v", it)
+	}
+}
+
+// withFastSelfcheckRetries 把探针重试间隔/复检延迟临时置 0，避免单测真睡 5s/60s。
+// 生产默认值（5s / 60s）不受影响，仅测试期间覆盖并在结束时恢复。
+func withFastSelfcheckRetries(t *testing.T) {
+	t.Helper()
+	oldRetry, oldRecheck := selfcheckProbeRetryDelay, selfcheckRecheckDelay
+	selfcheckProbeRetryDelay = 0
+	selfcheckRecheckDelay = 0
+	t.Cleanup(func() {
+		selfcheckProbeRetryDelay = oldRetry
+		selfcheckRecheckDelay = oldRecheck
+	})
+}
+
+// TestSelfcheckViaGatewayLinuxRetryThenSuccess 覆盖：首次 RPC 失败、重试后成功 → runner OK。
+func TestSelfcheckViaGatewayLinuxRetryThenSuccess(t *testing.T) {
+	withFastSelfcheckRetries(t)
+	var calls int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/session/list" {
+			t.Errorf("unexpected path: %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if atomic.AddInt32(&calls, 1) == 1 {
+			// 首个请求模拟「DSH 刚就绪、内部尚未初始化」的网关失败。
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"result":{"ok":false,"error":"not ready"}}`))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"result":{"ok":true,"value":{"items":[{"sessionId":"s1"}]}}}`))
+	}))
+	defer srv.Close()
+
+	it := selfcheckViaGatewayLinux(srv.URL)
+	if !it.OK {
+		t.Fatalf("expected runner OK after retry, got %+v", it)
+	}
+	if got := atomic.LoadInt32(&calls); got != 2 {
+		t.Fatalf("expected 2 attempts (1 fail + 1 success), got %d", got)
+	}
+	if !strings.Contains(it.Detail, "1 个会话") {
+		t.Fatalf("expected session count in detail, got %q", it.Detail)
+	}
+}
+
+// TestSelfcheckViaGatewayLinuxAllAttemptsFail 覆盖：6 次全部失败 → runner 失败且 detail 带重试次数。
+func TestSelfcheckViaGatewayLinuxAllAttemptsFail(t *testing.T) {
+	withFastSelfcheckRetries(t)
+	var calls int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&calls, 1)
+		// 模拟 RPC 传输层失败（连接被对端关闭，err != nil）：diff 只在 err 分支带重试次数。
+		hj, ok := w.(http.Hijacker)
+		if !ok {
+			t.Errorf("response writer does not support hijacking")
+			return
+		}
+		conn, _, err := hj.Hijack()
+		if err != nil {
+			t.Errorf("hijack failed: %v", err)
+			return
+		}
+		_ = conn.Close()
+	}))
+	defer srv.Close()
+
+	start := time.Now()
+	it := selfcheckViaGatewayLinux(srv.URL)
+	if it.OK {
+		t.Fatalf("expected runner failure, got %+v", it)
+	}
+	if got := atomic.LoadInt32(&calls); got != int32(selfcheckProbeAttempts) {
+		t.Fatalf("expected %d attempts, got %d", selfcheckProbeAttempts, got)
+	}
+	want := "已重试 " + strconv.Itoa(selfcheckProbeAttempts) + " 次"
+	if !strings.Contains(it.Detail, want) {
+		t.Fatalf("expected detail to contain %q, got %q", want, it.Detail)
+	}
+	// 重试间隔被测试置 0：6 次失败必须是快速返回，而不是真的等了 5*5s。
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Fatalf("retry delay not overridden: took %s", elapsed)
+	}
+}
+
+func TestStaticCheckBotModelEffort(t *testing.T) {
+	root := t.TempDir()
+	seedDir := filepath.Join(root, "dsh-home-seed", "bot")
+	runDir := filepath.Join(root, "dsh-home", "bot")
+	if err := os.MkdirAll(seedDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(runDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	okState := `{"bots":{"a":{"name":"Au2","model":"deepseek-official/deepseek-flash","effort":"low"},"b":{"name":"C2","model":"deepseek-official/deepseek-flash","effort":"low"}}}`
+	badState := `{"bots":{"a":{"name":"Au2","model":"deepseek-official/deepseek-flash","effort":"low"},"b":{"name":"C2"}}}`
+
+	// 两份都齐全 → OK
+	if err := os.WriteFile(filepath.Join(seedDir, "state.json"), []byte(okState), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(runDir, "state.json"), []byte(okState), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if it := staticCheckBotModelEffort(root); !it.OK {
+		t.Fatalf("expected all bots configured to pass: %+v", it)
+	}
+
+	// seed 里 C2 缺 model/effort → 失败并点名 Bot
+	if err := os.WriteFile(filepath.Join(seedDir, "state.json"), []byte(badState), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	it := staticCheckBotModelEffort(root)
+	if it.OK {
+		t.Fatalf("expected missing model/effort to fail: %+v", it)
+	}
+	if !strings.Contains(it.Detail, "C2") || !strings.Contains(it.Detail, "缺 model") {
+		t.Fatalf("detail should name the offending bot/field: %+v", it)
+	}
+
+	// 运行态同样缺 → 也失败
+	if err := os.WriteFile(filepath.Join(seedDir, "state.json"), []byte(okState), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(runDir, "state.json"), []byte(badState), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if it := staticCheckBotModelEffort(root); it.OK {
+		t.Fatalf("expected run-state missing model/effort to fail: %+v", it)
+	}
+
+	// 只有 seed 存在且齐全 → OK（运行态可不存在）
+	if err := os.Remove(filepath.Join(runDir, "state.json")); err != nil {
+		t.Fatal(err)
+	}
+	if it := staticCheckBotModelEffort(root); !it.OK {
+		t.Fatalf("expected seed-only to pass: %+v", it)
 	}
 }

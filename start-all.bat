@@ -1,7 +1,7 @@
 @echo off
 setlocal enabledelayedexpansion
 rem PdsTz one-click full launcher (portable, all paths relative to this folder)
-rem Starts: portable PostgreSQL (pg\ + pgdata\) -> proxy pool engine (pool-engine.py :19991)
+rem Starts: portable PostgreSQL (pg\ + pgdata\) -> proxy pool engine (pool-engine.py :18812)
 rem         -> pdstz.exe backend (backend auto-starts DSH kernel + C2).
 title PdsTz
 cd /d "%~dp0"
@@ -30,14 +30,14 @@ if exist "%NODE%" if exist "%ROOT%tools\fix-session-cwd.mjs" "%NODE%" "%ROOT%too
 rem --- P2-12: 让市场安装器能找到 pnpm（profile/node_modules/pnpm → 随包 pnpm 联接；幂等）---
 if exist "%NODE%" if exist "%ROOT%scripts\fix-pnpm-link.mjs" "%NODE%" "%ROOT%scripts\fix-pnpm-link.mjs" >nul 2>&1
 
-rem --- P1-5: 出站强制代理池引擎服务化（DSH 的 dsh-drt-proxy 依赖 :19991；未监听则拉起）---
+rem --- P1-5: 出站强制代理池引擎服务化（DSH 的 dsh-drt-proxy 依赖 :18812；未监听则拉起）---
 set "POOLPY=%ROOT%resources\runtime\primary-runtime\dependencies\python\python.exe"
 set "POOLENGINE=%ROOT%resources\proxy-pool\pool-engine.py"
 if exist "%POOLPY%" if exist "%POOLENGINE%" (
-  netstat -ano 2>nul | findstr /C:":19991 " >nul
+  netstat -ano 2>nul | findstr /C:":18812 " >nul
   if errorlevel 1 (
-    echo [pdstz] starting proxy-pool engine on 127.0.0.1:19991 ...
-    start "PdsTz ProxyPool" /min "%POOLPY%" "%POOLENGINE%" --port 19991
+    echo [pdstz] starting proxy-pool engine on 127.0.0.1:18812 ...
+    start "PdsTz ProxyPool" /min "%POOLPY%" "%POOLENGINE%" --port 18812
   )
 )
 

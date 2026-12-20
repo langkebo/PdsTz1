@@ -1,10 +1,14 @@
 package server
 
 import (
+	"context"
 	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"time"
 
 	"github.com/langkebo/PdsTz1/config"
 )
@@ -45,6 +49,12 @@ func ensureDSHCordisPatch() {
           DESREDTEAM_BASE_URL: "` + target + `"`
 	s = strings.ReplaceAll(s, oldPlatform, newPlatform)
 
+	// 已是字面量的旧端口（历史安装/端口迁移后的遗留）：只归一化这两个 MCP 双写
+	// env key 的 `http://127.0.0.1:<port>`，否则端口变更后 MCP 仍打向死端口
+	// （ensureDSHCordisPatch 早期只认上面的 8080 旧形态，对 literal 不生效）。
+	literalRe := regexp.MustCompile(`(DESREDTEAM_BASE_URL|PdsTz_DRT_URL):\s*"http://127\.0\.0\.1:\d+"`)
+	s = literalRe.ReplaceAllString(s, `${1}: "`+target+`"`)
+
 	if s == orig {
 		return
 	}
@@ -58,6 +68,44 @@ func ensureDSHCordisPatch() {
 		return
 	}
 	log.Printf("[dsh] 已把 cordis.patch.yml 的 MCP 双写目标改为 %s", target)
+}
+
+// ensureBotModelEffort 在启动时调用 scripts/fix-bot-model-effort.mjs，幂等补齐
+// 运行态/seed Bot 缺失的 model/effort（2026-12-19：信息收集、C2 缺 model+effort，
+// pentestdb 缺 effort）。纯 text/JSON 处理由脚本负责（保留原字节风格），Go 侧只负责
+// 找 node 并以超时+非阻断方式调度；失败只记日志，不影响服务启动。
+// 首次自举后 seed 已是修复版，这里主要覆盖「已 seed 过的旧安装」。
+func ensureBotModelEffort() {
+	home := config.DSHHome()
+	if home == "" {
+		return
+	}
+	script := filepath.Join(home, "scripts", "fix-bot-model-effort.mjs")
+	if !fileExists(script) {
+		return
+	}
+	node := patchCheckNodePath(home)
+	if node == "" {
+		if p, err := exec.LookPath("node"); err == nil {
+			node = p
+		}
+	}
+	if node == "" {
+		log.Printf("[dsh-bot-effort] 未找到 node，跳过 Bot model/effort 补齐")
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, node, script, "--root", home)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		log.Printf("[dsh-bot-effort] 补齐失败（不阻断）: %v | %s", err, strings.TrimSpace(string(out)))
+		return
+	}
+	text := strings.TrimSpace(string(out))
+	if text != "" && !strings.Contains(text, "无需改动") {
+		log.Printf("[dsh-bot-effort] %s", text)
+	}
 }
 
 func itoa(n int) string {

@@ -56,14 +56,14 @@ if exist "%ROOT%resources\drt-runtime\drt-lite.exe" (
   echo [+] DRT platform starting : http://127.0.0.1:8080
 )
 
-rem --- 4. Electron shell / DSH kernel :43110 --------------------------
+rem --- 4. Electron shell / DSH kernel :18813 --------------------------
 echo DSH_HOME = %DSH_HOME%
-echo [+] DSH kernel starting    : http://127.0.0.1:43110
+echo [+] DSH kernel starting    : http://127.0.0.1:18813
 start "" /min "DesRedTeam.exe"
 
 echo.
 echo   pdstz platform : http://127.0.0.1:8080   admin / admin123
 echo   DesShell C2    : http://127.0.0.1:8095   admin / Wsn!7Qm2Rt9Lx4
-echo   DSH chat       : http://127.0.0.1:43110  (token in URL)
+echo   DSH chat       : http://127.0.0.1:18813  (token in URL)
 echo.
 exit /b 0

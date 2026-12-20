@@ -268,17 +268,17 @@ jobs:
             -e PdsTz_PG_DSN='postgres://pdstz:pdstz-ci-test@127.0.0.1:5432/pdstz?sslmode=disable' pdstz:smoke
           trap 'docker logs pdstz-smoke; docker rm -f pdstz-smoke' EXIT
           curl --fail --retry 30 --retry-connrefused --retry-delay 2 --max-time 3 \
-            http://127.0.0.1:8787/api/health > /tmp/pdstz-health.json
+            http://127.0.0.1:18810/api/health > /tmp/pdstz-health.json
           jq -e '. == {"ok": true}' /tmp/pdstz-health.json
           curl --fail -H 'Content-Type: application/json' \
             --data '{"password":"smoke-test-admin-password"}' \
-            http://127.0.0.1:8787/api/auth/init > /tmp/pdstz-auth.json
+            http://127.0.0.1:18810/api/auth/init > /tmp/pdstz-auth.json
           token=$(jq -er '.token' /tmp/pdstz-auth.json)
           echo "::add-mask::$token"
           curl --fail -H "Authorization: Bearer $token" \
-            http://127.0.0.1:8787/api/version > /tmp/pdstz-version.json
+            http://127.0.0.1:18810/api/version > /tmp/pdstz-version.json
           jq -e --arg version "${RELEASE_TAG#v}" '.version == $version' /tmp/pdstz-version.json
-          curl --fail http://127.0.0.1:8787/ > /tmp/pdstz-index.html
+          curl --fail http://127.0.0.1:18810/ > /tmp/pdstz-index.html
           grep -qi '<!doctype html' /tmp/pdstz-index.html
       - name: Push tested control-plane architecture image
         uses: docker/build-push-action@v6

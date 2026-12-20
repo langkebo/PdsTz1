@@ -8,7 +8,7 @@
 #   1. 运行环境：Linux、必需命令（python3/psql/curl/tar/ss）、可选命令（go/node/systemctl）
 #   2. 交付文件：pdstz 二进制（或可构建）、config.json、webui/dist、skills
 #   3. 数据库：读取 config.json 的 database.dsn 或 PdsTz_PG_DSN，psql select 1
-#   4. 端口：主端口 8787 是否可用（或已是 PdsTz），其余端口仅提示
+#   4. 端口：主端口 18810 是否可用（或已是 PdsTz），其余端口仅提示
 #   5. 目录权限：data 可写、.drt_config.json 权限提示
 #
 # 返回码：有 FAIL 时非 0；仅 WARN 时返回 0。
@@ -253,7 +253,7 @@ else
 fi
 
 # 5) 端口占用检查
-PORT="${PdsTz_PORT:-8787}"
+PORT="${PdsTz_PORT:-18810}"
 if have ss; then
   if ss -ltn 2>/dev/null | grep -q ":$PORT "; then
     code=$(curl -s -o /dev/null -m 3 -w '%{http_code}' "http://127.0.0.1:$PORT/api/health" 2>/dev/null || true)
@@ -265,7 +265,7 @@ if have ss; then
   else
     ok "端口 :$PORT 空闲"
   fi
-  for p in 8095 8096 19991 43110; do
+  for p in 8095 8096 18812 18813; do
     if ss -ltn 2>/dev/null | grep -q ":$p "; then
       warn "端口 :$p 已被占用（vshell/免登录代理/代理池/DSH 将复用或跳过，请确认是否符合预期）"
     fi

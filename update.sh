@@ -193,7 +193,7 @@ update_docker(){
   prepare_migrated_workspaces ./data
 
   deploy_with_rollback "$snap_id"
-  ok_l "升级完成 → http://localhost:8787" "Upgrade complete -> http://localhost:8787"
+  ok_l "升级完成 → http://localhost:18810" "Upgrade complete -> http://localhost:18810"
   info_l "如需回滚到升级前状态：./update.sh --rollback ${snap_id}" \
          "To roll back to the previous state: ./update.sh --rollback ${snap_id}"
   info_l "查看日志：docker compose -f ${COMPOSE_FILE} logs -f pdstz" \
