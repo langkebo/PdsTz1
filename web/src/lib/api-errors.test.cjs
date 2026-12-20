@@ -92,3 +92,41 @@ test("unauthorized responses retain the server's specific authentication code", 
     return true;
   });
 });
+
+test("dev approval actions POST to the right endpoints with the genid payload", async () => {
+  const calls = [];
+  const compiledClient = (() => {
+    const exports = {};
+    const document = { cookie: "" };
+    vm.runInNewContext(compiled, {
+      exports,
+      Error,
+      process: { env: {} },
+      URLSearchParams,
+      window: { location: { href: "/" } },
+      document,
+      localStorage: { getItem: () => "test-token", removeItem: () => {} },
+      require: (id) => {
+        if (id === "@/lib/mock/enabled") return { MOCK: false };
+        if (id === "@/lib/mock/handler") return { mockHandle: () => assert.fail("unexpected mock request") };
+        throw new Error(`Unexpected runtime import: ${id}`);
+      },
+      fetch: async (url, init) => {
+        calls.push({ url: String(url), method: init?.method, body: init?.body ? JSON.parse(init.body) : undefined });
+        return { ok: true, status: 200, json: async () => ({ ok: true }) };
+      },
+    });
+    return exports;
+  })();
+  await compiledClient.api.devApprove(5, { allow_unsafe: true });
+  await compiledClient.api.devReject(6);
+  await compiledClient.api.devCleanup(7);
+  assert.equal(calls.length, 3);
+  assert.ok(calls[0].url.endsWith("/dev/approve"));
+  assert.equal(calls[0].method, "POST");
+  assert.deepEqual(calls[0].body, { genid: 5, allow_unsafe: true });
+  assert.ok(calls[1].url.endsWith("/dev/reject"));
+  assert.deepEqual(calls[1].body, { genid: 6 });
+  assert.ok(calls[2].url.endsWith("/dev/cleanup"));
+  assert.deepEqual(calls[2].body, { genid: 7 });
+});
