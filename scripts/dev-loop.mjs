@@ -7,9 +7,12 @@
  *
  * 子命令：
  *   node scripts/dev-loop.mjs prepare --task "<任务>" --agent <team_dev_app|team_dev_dsh>
+ *        [--from-backlog | --backlog-id bl-NNN]
  *        [--parent <genid>] [--pick score_child_prop|best|last|random] [--base <ref>]
  *        [--worktree-root <dir>] [--root <dir>] [--json]
  *        按档案选父代，基于 base 建 dev/gen<N> 分支与 worktree，打印任务包。
+ *        --from-backlog 取 docs/dev-backlog.json 最优先 open 待办作为任务（--backlog-id 指定项），
+ *        prepare 时标记 in_progress，collect 全绿自动 done、失败退回 open。
  *
  *   node scripts/dev-loop.mjs collect --gen <N> [--root <dir>] [--json]
  *        对 worktree 跑 dev-guard（红线/评测器保护）→ 保存 git diff 到
@@ -233,11 +236,45 @@ function assertGitRoot(root) {
   if (r.status !== 0 || r.stdout.trim() !== 'true') die('不是 git 仓库: ' + root)
 }
 
+function runBacklog(blArgs) {
+  const blScript = path.join(rootDir, 'scripts', 'dev-backlog.mjs')
+  if (!fs.existsSync(blScript)) return { ok: false, error: '找不到 dev-backlog.mjs: ' + blScript }
+  const r = runNode(blScript, [...blArgs, '--root', rootDir, '--json'], { timeout: 60000 })
+  try {
+    return JSON.parse(r.stdout)
+  } catch {
+    return { ok: false, error: 'dev-backlog 输出无法解析: ' + (r.stderr || r.stdout || '').slice(0, 200) }
+  }
+}
+
+function loadBacklogItem() {
+  const wantId = typeof args['backlog-id'] === 'string' ? args['backlog-id'].trim() : ''
+  if (!args['from-backlog'] && !wantId) return null
+  let item = null
+  if (wantId) {
+    const bo = runBacklog(['list', '--status', 'all'])
+    if (!bo.ok) die(bo.error || '读取待办队列失败')
+    item = (bo.items || []).find((x) => x.id === wantId) || null
+    if (!item) die('找不到待办: ' + wantId + '（先跑 node scripts/dev-backlog.mjs refresh/list）')
+    if (item.status !== 'open') die('待办 ' + item.id + ' 状态为 ' + item.status + '，需为 open 才能派单')
+  } else {
+    const bo = runBacklog(['next'])
+    if (!bo.ok) die(bo.error || '读取待办队列失败')
+    item = bo.item || null
+    if (!item) die('待办队列没有 open 项；先跑 node scripts/dev-backlog.mjs refresh，或改用 --task 手工任务')
+  }
+  return item
+}
+
 function cmdPrepare() {
   assertGitRoot(rootDir)
-  const task = typeof args.task === 'string' ? args.task.trim() : ''
+  const backlogItem = loadBacklogItem()
+  let task = typeof args.task === 'string' ? args.task.trim() : ''
+  if (!task && backlogItem) {
+    task = backlogItem.title + (backlogItem.detail ? '（' + backlogItem.detail + '）' : '')
+  }
   const agent = typeof args.agent === 'string' ? args.agent.trim() : ''
-  if (!task) die('prepare 需要 --task "<任务说明>"')
+  if (!task) die('prepare 需要 --task "<任务说明>"（或 --from-backlog / --backlog-id 从待办队列取任务）')
   if (!['team_dev_app', 'team_dev_dsh'].includes(agent)) die('--agent 必须是 team_dev_app 或 team_dev_dsh')
   const dirty = git(rootDir, ['status', '--porcelain', '--untracked-files=no'])
   if (dirty.status === 0 && dirty.stdout.trim() !== '') {
@@ -283,9 +320,14 @@ function cmdPrepare() {
     branch,
     worktree: wt,
     status: 'pending',
+    backlogId: backlogItem ? backlogItem.id : null,
     createdAt: new Date().toISOString(),
   }
   writeState(rootDir, state)
+  if (backlogItem) {
+    const setRes = runBacklog(['set', '--id', backlogItem.id, '--status', 'in_progress', '--gen', String(genid), '--note', 'dev-loop prepare gen' + genid])
+    if (!setRes.ok) console.error('[dev-loop] 警告：待办 ' + backlogItem.id + ' 状态回写失败: ' + (setRes.error || ''))
+  }
 
   const taskPrompt = [
     '=== PdsTz 二开任务包 gen' + genid + ' ===',
@@ -294,6 +336,7 @@ function cmdPrepare() {
     'base: ' + base + ' (' + baseRef + ')',
     'branch: ' + branch,
     'worktree: ' + wt,
+    ...(backlogItem ? ['backlog: ' + backlogItem.id + ' [' + backlogItem.severity + '] source=' + backlogItem.source] : []),
     'task: ' + task,
     '',
     '要求（交给子代理，或主控自己执行）：',
@@ -315,7 +358,7 @@ function cmdPrepare() {
   if (jsonOnly) {
     process.stdout.write(
       JSON.stringify(
-        { ok: true, genid, parent, agent, base, baseRef, branch, worktree: wt, stateFile: stateFile(rootDir, genid), taskPrompt },
+        { ok: true, genid, parent, agent, base, baseRef, branch, worktree: wt, backlogId: state.backlogId, stateFile: stateFile(rootDir, genid), taskPrompt },
         null,
         2
       ) + '\n'
@@ -440,10 +483,22 @@ function cmdCollect() {
   state.reviewRequired = reviewRequired
   writeState(rootDir, state)
 
+  let backlogUpdate = null
+  if (state.backlogId) {
+    backlogUpdate = runBacklog([
+      'set', '--id', state.backlogId,
+      '--status', allPass ? 'done' : 'open',
+      '--by', 'collect',
+      '--gen', String(genid),
+      '--note', 'dev-loop collect score=' + passed + '/' + total + (allPass ? '' : ' (valid_parent=false，待办退回 open)'),
+    ])
+    if (!backlogUpdate.ok) console.error('[dev-loop] 警告：待办 ' + state.backlogId + ' 状态回写失败: ' + (backlogUpdate.error || ''))
+  }
+
   if (jsonOnly) {
     process.stdout.write(
       JSON.stringify(
-        { ok: allPass, genid, valid_parent: allPass, score: rec.eval.score, passed, total, guard: { ok: true, sensitive }, patch: patchInfo, review_required: reviewRequired, regressions, fixes, archive: archivePath(rootDir) },
+        { ok: allPass, genid, valid_parent: allPass, score: rec.eval.score, passed, total, guard: { ok: true, sensitive }, patch: patchInfo, review_required: reviewRequired, regressions, fixes, backlogId: state.backlogId, archive: archivePath(rootDir) },
         null,
         2
       ) + '\n'

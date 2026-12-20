@@ -58,6 +58,14 @@ function run(label, cmd, cmdArgs, opts = {}) {
 }
 
 const results = []
+// 评测器锁定校验：受保护评测脚本/门禁测试的 sha256 必须与 scripts/dev-lock.json 一致，
+// 防止直接改基线前篡改评测口径（人工改评测器后须运行 dev-lock.mjs update 并提交）。
+const lockScript = path.join(HERE, 'dev-lock.mjs')
+if (fs.existsSync(lockScript)) {
+  results.push(run('eval-lock', NODE, [lockScript, 'verify', '--root', rootDir, '--json']))
+} else {
+  results.push({ label: 'eval-lock', ok: false, code: -1, durationMs: 0, detail: '缺少 scripts/dev-lock.mjs（无法校验评测器锁定清单）' })
+}
 results.push(run('go-vet', GO, ['vet', './config/', './server/', './cmd/pdstz']))
 results.push(run('go-build', GO, ['build', '-tags', 'embedui', '-o', 'pdstz.exe', './cmd/pdstz'], { timeout: 300000 }))
 results.push(

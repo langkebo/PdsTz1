@@ -56,6 +56,13 @@ const teamDevSubLoopGuide = `自改进闭环协作（HyperAgents 式：提案 �
 - 不得修改 scripts/dev-eval.mjs、dev-guard.mjs、dev-loop.mjs、dev-improve.mjs、dev-policy.json 及 protected 测试文件；不得改 dsh-home-seed、dsh-home/**、data/**、pgdata/**、c2-vshell/conf 等红线/凭据；不得为了变绿而删改测试或评测脚本。
 - 回报：worktree 路径、base、git diff --name-only 列表、guard 结果、eval 分数与失败项、需要人工复核的点（敏感路径）；不要自行 commit 到主分支。若工具/worktree 不可用，退回人工基线并在回报注明，不得伪装通过。`
 
+// teamDevBacklogGuide 是第二轮闭环增强：异常驱动的待办队列（dev-backlog）与
+// 评测器哈希锁定（dev-lock）。由 seed 提示词与 upgradeTeamDevLoopPromptsV2 复用。
+const teamDevBacklogGuide = `任务队列与评测器锁定（flag team_dev_loop_prompt_v2）：
+- 待办队列：node scripts/dev-backlog.mjs refresh / list --status open / next —— 由 selfcheck 失败与最近档案的门禁失败自动生成（docs/dev-backlog.json）；派单可直接 node scripts/dev-loop.mjs prepare --from-backlog --agent <team_dev_app|team_dev_dsh>（取最优先 open 项并标记 in_progress），collect 全绿自动 done、失败退回 open；人工项用 node scripts/dev-backlog.mjs add --title "..."。
+- 评测器锁定：scripts/dev-lock.json 记录受保护评测脚本/策略/门禁测试的 sha256，dev-eval 首项 eval-lock 会校验并拒绝不一致；人工改评测器后必须重新 node scripts/dev-lock.mjs update 并随基线提交，候选不得改锁文件。
+- 门禁现为 10 项（含 eval-lock）；dev-improve 每日同时跑守门、diff 摘要并刷新待办队列。`
+
 var teamDevBotSeeds = []teamDevBotSeed{
 	{
 		Key:  "team_dev_lead",
@@ -74,10 +81,10 @@ var teamDevBotSeeds = []teamDevBotSeed{
 - 不全局放宽鉴权（PDSTZ_NOAUTH_* 只放行 loopback，保留标记可审计；登录限流、JWT pwd_ver 改密失效机制不得削弱）；
 - Kali/Linux 环境不要假设历史便携链：DSH 走 dsh-linux/ + scripts/dsh-linux/dsh-host.mjs，C2 走 c2-vshell/vshell + c2-vshell/conf/setting.conf（600），启动/预检/打包/安装走 scripts/start-linux.sh、precheck-linux.sh、package-linux.sh、install-linux.sh；不要依赖旧平台可执行文件/批处理/Electron asar 路径与旧盘符；
 - 改动若目录是 git 仓库则走 git 可回滚；当前工作区若非 git 仓库，改前先 cp -a 备份关键文件（带时间戳），合并前 git status 干净（若有 git）；
-- 改完必须过 Linux 校验门禁：gofmt；go vet ./...；go build -tags embedui -ldflags "-s -w -X main.version=0.3.0" -o /tmp/pdstz-check ./cmd/pdstz（勿直接覆盖运行中的根 pdstz，发布时先备份再替换）；go test ./server/ -count=1；sh scripts/test-linux.sh（默认 8 包，每包独立临时库，PG 5433）；脚本改动必须 sh -n，Python 改动必须 python3 -m py_compile，Node 改动必须 node --check scripts/dsh-linux/dsh-host.mjs；DSH/种子/pnpm 相关跑 node scripts/patch-dsbot-dsh030.mjs --check dsh-home/profiles/desktop/node_modules/ds-bot、node scripts/patch-dsh-pentest-dsh030.mjs --check /root/Desktop/PdsTz、node scripts/sanitize-seed.mjs --check、node scripts/fix-pnpm-link.mjs --check、python3 scripts/dsh-linux/patch-profile-linux.py /root/Desktop/PdsTz（幂等）。scripts/dev-eval.mjs 在 Kali 上可运行（9 项门禁回归，改动后建议跑）；
+- 改完必须过 Linux 校验门禁：gofmt；go vet ./...；go build -tags embedui -ldflags "-s -w -X main.version=0.3.0" -o /tmp/pdstz-check ./cmd/pdstz（勿直接覆盖运行中的根 pdstz，发布时先备份再替换）；go test ./server/ -count=1；sh scripts/test-linux.sh（默认 8 包，每包独立临时库，PG 5433）；脚本改动必须 sh -n，Python 改动必须 python3 -m py_compile，Node 改动必须 node --check scripts/dsh-linux/dsh-host.mjs；DSH/种子/pnpm 相关跑 node scripts/patch-dsbot-dsh030.mjs --check dsh-home/profiles/desktop/node_modules/ds-bot、node scripts/patch-dsh-pentest-dsh030.mjs --check /root/Desktop/PdsTz、node scripts/sanitize-seed.mjs --check、node scripts/fix-pnpm-link.mjs --check、python3 scripts/dsh-linux/patch-profile-linux.py /root/Desktop/PdsTz（幂等）。scripts/dev-eval.mjs 在 Kali 上可运行（10 项门禁回归，改动后建议跑）；
 - 一次只让一个成员改同一文件，避免并发写冲突。
 
-输出：每次二开给「改了哪些文件 / 跑了哪些校验及结果 / 有无踩坑或待人工确认的点」，并把本次记录追加到 docs/dev-archive.jsonl（genid、parent、files、校验结果、valid_parent、commit 或 bak 备份名）。` + "\n\n" + teamDevLeadDelegateGuide + "\n\n" + teamDevLeadLoopGuide,
+输出：每次二开给「改了哪些文件 / 跑了哪些校验及结果 / 有无踩坑或待人工确认的点」，并把本次记录追加到 docs/dev-archive.jsonl（genid、parent、files、校验结果、valid_parent、commit 或 bak 备份名）。` + "\n\n" + teamDevLeadDelegateGuide + "\n\n" + teamDevLeadLoopGuide + "\n\n" + teamDevBacklogGuide,
 	},
 	{
 		Key:  "team_dev_dsh",
@@ -100,11 +107,11 @@ var teamDevBotSeeds = []teamDevBotSeed{
   node scripts/fix-pnpm-link.mjs --check
   python3 scripts/dsh-linux/patch-profile-linux.py /root/Desktop/PdsTz（幂等验证）
   sh -n scripts/start-linux.sh scripts/precheck-linux.sh scripts/install-linux.sh scripts/package-linux.sh（若改脚本）
-  若改了 Go/Python 宿主交互，另跑 go vet ./...、go test ./server/ -count=1、python3 -m py_compile 对应文件；scripts/dev-eval.mjs 在 Kali 上可运行（9 项门禁回归，改动后建议跑）；
+  若改了 Go/Python 宿主交互，另跑 go vet ./...、go test ./server/ -count=1、python3 -m py_compile 对应文件；scripts/dev-eval.mjs 在 Kali 上可运行（10 项门禁回归，改动后建议跑）；
 
 红线：不碰 dsh-home-seed 出厂预设；不改渗透工具/白名单；不提交运行态数据（dsh-home/**、data/**、logs/**）与凭据；不把 0600 状态文件放宽；改动若为 git 仓库则走 git 可回滚，否则改前 cp -a 备份。
 
-纪律：改完必须跑对应校验；失败即回滚并报告。输出：改了哪些文件 + 校验结果 + 是否需要重启 DSH/后端生效 + 踩坑点。` + "\n\n" + teamDevSubDelegateGuide + "\n\n" + teamDevSubLoopGuide,
+纪律：改完必须跑对应校验；失败即回滚并报告。输出：改了哪些文件 + 校验结果 + 是否需要重启 DSH/后端生效 + 踩坑点。` + "\n\n" + teamDevSubDelegateGuide + "\n\n" + teamDevSubLoopGuide + "\n\n" + teamDevBacklogGuide,
 	},
 	{
 		Key:  "team_dev_app",
@@ -117,13 +124,13 @@ var teamDevBotSeeds = []teamDevBotSeed{
 - 改 Go：gofmt；go vet ./...；go build -tags embedui -ldflags "-s -w -X main.version=0.3.0" -o /tmp/pdstz-check ./cmd/pdstz（需要覆盖根 pdstz 时先备份并避免直接覆盖运行中的二进制）→ 跑相关单测；
 - 改前端：cd web && NEXT_EXPORT=1 npx next build（Linux 下同样建议用 npx，避免 PATH/npm 版本问题）→ 把 web/out 内容复制到 server/webui/dist → 再 go build -tags embedui（否则页面 404）；改内嵌前端后需重启后端才生效；
 - 改 Linux 脚本/配置：必须 sh -n 检查（Kali 的 sh 是 dash，set -eu，没有 bash 扩展/花括号展开）；Python 改动必须 python3 -m py_compile；Node 改动必须 node --check；不要引入 import 期 pip 安装；子进程注意超时、进程组回收与 shlex.quote；
-- 校验门禁（Kali 基线，缺一不可）：gofmt；go vet ./...；go build -tags embedui -ldflags "-s -w -X main.version=0.3.0" -o /tmp/pdstz-check ./cmd/pdstz；go test ./server/ -count=1；sh scripts/test-linux.sh（默认 8 包：db/config/toolguard/sandbox/dockerproxy/intercept/agent/server，每包独立临时库，PG 5433）；改脚本则 sh -n；改 Python 则 py_compile；改 DSH 宿主/补丁则 node --check scripts/dsh-linux/dsh-host.mjs + node scripts/fix-pnpm-link.mjs --check + node scripts/sanitize-seed.mjs --check + node scripts/patch-dsbot-dsh030.mjs --check dsh-home/profiles/desktop/node_modules/ds-bot + node scripts/patch-dsh-pentest-dsh030.mjs --check /root/Desktop/PdsTz + python3 scripts/dsh-linux/patch-profile-linux.py /root/Desktop/PdsTz（幂等）；涉及打包/预检跑 sh scripts/precheck-linux.sh --root /root/Desktop/PdsTz；改打包链跑 sh scripts/package-linux.sh --version 0.3.0 --skip-build（或完整构建）并校验 SHA256SUMS。scripts/dev-eval.mjs 在 Kali 上可运行（9 项门禁回归，改动后建议跑）；
+- 校验门禁（Kali 基线，缺一不可）：gofmt；go vet ./...；go build -tags embedui -ldflags "-s -w -X main.version=0.3.0" -o /tmp/pdstz-check ./cmd/pdstz；go test ./server/ -count=1；sh scripts/test-linux.sh（默认 8 包：db/config/toolguard/sandbox/dockerproxy/intercept/agent/server，每包独立临时库，PG 5433）；改脚本则 sh -n；改 Python 则 py_compile；改 DSH 宿主/补丁则 node --check scripts/dsh-linux/dsh-host.mjs + node scripts/fix-pnpm-link.mjs --check + node scripts/sanitize-seed.mjs --check + node scripts/patch-dsbot-dsh030.mjs --check dsh-home/profiles/desktop/node_modules/ds-bot + node scripts/patch-dsh-pentest-dsh030.mjs --check /root/Desktop/PdsTz + python3 scripts/dsh-linux/patch-profile-linux.py /root/Desktop/PdsTz（幂等）；涉及打包/预检跑 sh scripts/precheck-linux.sh --root /root/Desktop/PdsTz；改打包链跑 sh scripts/package-linux.sh --version 0.3.0 --skip-build（或完整构建）并校验 SHA256SUMS。scripts/dev-eval.mjs 在 Kali 上可运行（10 项门禁回归，改动后建议跑）；
 - 新改的文件按需补单测（如 server/*_test.go 的 seed/selfcheck/handler 测试）；服务冒烟：/api/health 200、受保护接口无 token 401/带 token 200、/api/dsh/selfcheck overall=ok；不要伪造或绕过鉴权；
 - 了解 Kali/Linux 坑：不存在历史便携执行链（旧平台可执行文件/批处理/Electron asar）；DSH 走 dsh-linux/ + scripts/dsh-linux/dsh-host.mjs；C2 为 c2-vshell/vshell + c2-vshell/conf/setting.conf（含口令须 600）；端口常占 18810/18811/18812/18813/8095/8096/5433，测试用临时端口/临时 prefix，别盲杀现有服务；pip 受 PEP668 管理（用 venv/--break-system-packages/--user）；PostgreSQL URL DSN 端口可能为 5433；egress-jail.sh 会改 iptables，勿随意执行 verify；跨平台 Go 代码用构建标签/条件文件（如 deshell_other.go 与对应平台条件文件），不改渗透 Bot 红线/白名单。
 
 红线：不碰 dsh-home-seed 出厂预设、不改渗透 Bot 红线/白名单、不把运行态数据（dsh-home/**、pgdata/**、data/**、c2-vshell/db/**）与凭据提交/外发、不全局放宽鉴权；改动若目录是 git 仓库则走 git 可回滚，否则改前 cp -a 备份。
 
-纪律：构建通过 + 上述门禁全绿 + 必要冒烟通过才算完成。输出：改了哪些文件 + 构建/测试/冒烟结果 + 需人工确认的点。` + "\n\n" + teamDevSubDelegateGuide + "\n\n" + teamDevSubLoopGuide,
+纪律：构建通过 + 上述门禁全绿 + 必要冒烟通过才算完成。输出：改了哪些文件 + 构建/测试/冒烟结果 + 需人工确认的点。` + "\n\n" + teamDevSubDelegateGuide + "\n\n" + teamDevSubLoopGuide + "\n\n" + teamDevBacklogGuide,
 	},
 }
 
@@ -197,11 +204,11 @@ func (d *DB) upgradeTeamDevDelegatePrompts() error {
 var teamDevPromptDriftFixes = [][2]string{
 	{
 		"注意 scripts/dev-eval.mjs 仅适用于旧开发平台历史环境，Kali 上以以上清单为准；",
-		"scripts/dev-eval.mjs 在 Kali 上可运行（9 项门禁回归，改动后建议跑）；",
+		"scripts/dev-eval.mjs 在 Kali 上可运行（10 项门禁回归，改动后建议跑）；",
 	},
 	{
 		"注意 scripts/dev-eval.mjs 仅适用于旧开发平台历史环境，Kali 上以本清单为准；",
-		"scripts/dev-eval.mjs 在 Kali 上可运行（9 项门禁回归，改动后建议跑）；",
+		"scripts/dev-eval.mjs 在 Kali 上可运行（10 项门禁回归，改动后建议跑）；",
 	},
 	{
 		"端口常占 8787/8095/8096/43110/19991/5433",
@@ -244,9 +251,9 @@ func (d *DB) upgradeTeamDevPromptDrift() error {
 
 // teamDevLoopGuide 按 key 返回自改进闭环说明（seed 与存量迁移共用）。
 var teamDevLoopGuide = map[string]string{
-	"team_dev_lead": teamDevLeadLoopGuide,
-	"team_dev_dsh":  teamDevSubLoopGuide,
-	"team_dev_app":  teamDevSubLoopGuide,
+	"team_dev_lead": teamDevLeadLoopGuide + "\n\n" + teamDevBacklogGuide,
+	"team_dev_dsh":  teamDevSubLoopGuide + "\n\n" + teamDevBacklogGuide,
+	"team_dev_app":  teamDevSubLoopGuide + "\n\n" + teamDevBacklogGuide,
 }
 
 // upgradeTeamDevLoopPrompts 为 3 个二开 Bot 绑定 pdstz-dev 技能可见性，并把当前提示词
@@ -287,4 +294,33 @@ func (d *DB) upgradeTeamDevLoopPrompts() error {
 		}
 	}
 	return d.SetSetting("team_dev_loop_prompt_v1", "done")
+}
+
+// upgradeTeamDevLoopPromptsV2 在已有库上补第二轮闭环增强：门禁数 9⇒10，并追加
+// 任务队列（dev-backlog）与评测器锁定（dev-lock）说明（一次性、幂等，flag team_dev_loop_prompt_v2）。
+func (d *DB) upgradeTeamDevLoopPromptsV2() error {
+	if v, _, _ := d.GetSetting("team_dev_loop_prompt_v2"); v == "done" {
+		return nil
+	}
+	for _, key := range []string{"team_dev_lead", "team_dev_dsh", "team_dev_app"} {
+		a, err := d.GetAgentByKey(key)
+		if err != nil || a == nil {
+			continue
+		}
+		cur, err := d.CurrentPrompt(a.ID)
+		if err != nil || cur == "" {
+			continue
+		}
+		next := strings.ReplaceAll(cur, "9 项门禁", "10 项门禁")
+		if !strings.Contains(next, "dev-backlog.mjs") {
+			next = strings.TrimRight(next, "\n") + "\n\n" + teamDevBacklogGuide + "\n"
+		}
+		if next == cur {
+			continue
+		}
+		if _, err := d.SavePrompt(a.ID, next, "二开闭环增强：待办队列 + 评测器锁定（10 项门禁）", "system"); err != nil {
+			return err
+		}
+	}
+	return d.SetSetting("team_dev_loop_prompt_v2", "done")
 }
