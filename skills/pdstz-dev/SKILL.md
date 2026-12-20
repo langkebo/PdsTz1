@@ -76,7 +76,7 @@ sh scripts/precheck-linux.sh --root /root/Desktop/PdsTz
 > 前端改动还要：`cd web && NEXT_EXPORT=1 npx next build` → 把 `web/out` 内容复制到 `server/webui/dist` → 重新 `go build -tags embedui -ldflags "-s -w -X main.version=0.3.0" -o pdstz ./cmd/pdstz`（覆盖根 `pdstz` 前先备份，重启后端后生效；否则页面 404）。
 > 启动/运行后自检：`GET /api/health` 返回 200；受保护接口无 token 返回 401、带 token 返回 200；`GET /api/dsh/selfcheck` 为 `overall=ok`；`data/dsh-linux.json`、`data/dsh-port.json` 权限为 `0600`。
 > 打包验证：`sh scripts/package-linux.sh --version 0.3.0 --skip-build` → `cd output/pdstz-linux-0.3.0 && sha256sum -c SHA256SUMS`；新包可解压后用 `install-linux.sh --prefix /tmp/... --no-systemd --no-start --skip-pip` 验证（勿覆盖或中断现有服务）。
-> 注意：`scripts/dev-eval.mjs` 在 Windows 与 Kali 均可运行（自动探测 Go 路径），当前为 10 项门禁（含 eval-lock 评测器锁定校验）；改写后跑 `node scripts/dev-eval.mjs --root <项目根> --json`，应输出 `score` 字段且全绿。
+> 注意：`scripts/dev-eval.mjs` 在 Windows 与 Kali 均可运行（自动探测 Go 路径），当前为 12 项加权门禁（含 eval-lock、eval-behavior、eval-integrity）；改写后跑 `node scripts/dev-eval.mjs --root <项目根> --json`，应输出 `score` 字段且全绿。
 
 ## 自改进闭环（dev-loop / dev-guard / 隔离 worktree）
 
@@ -87,7 +87,10 @@ sh scripts/precheck-linux.sh --root /root/Desktop/PdsTz
 - **守门（红线）**：`node scripts/dev-guard.mjs --base <base>` 检查候选 diff；命中 protected/forbidden 退出码 1，必须回退；sensitive 仅提示人工复核。主控收口用 `node scripts/dev-loop.mjs collect --gen N`（内部用主工作区的可信策略跑 guard 与 dev-eval，保存补丁到 `docs/dev-loop-patches/genN.patch`，写 `docs/dev-archive.jsonl`）。
 - **评测器锁定（eval-lock）**：`scripts/dev-lock.json` 记录 protected 评测脚本/策略/门禁测试的 sha256，`dev-eval` 首项 `eval-lock` 校验；直接改评估器而未更新锁会立即失败。人工确需修改时：改文件 → `node scripts/dev-lock.mjs update` → 随基线一起提交（`scripts/dev-lock.mjs`、`dev-lock.json`、`dev-backlog.mjs` 自身也在 protected 列表）。
 - **任务队列（backlog）**：`node scripts/dev-backlog.mjs refresh` 从 `data/selfcheck.json` 失败项与最近档案的失败门禁生成待办（`docs/dev-backlog.json`）；`list --status open` / `next` 查看，`add --title "..."` 手工加入。派单可 `node scripts/dev-loop.mjs prepare --from-backlog --agent <...>`（自动取最优先 open 项并标记 in_progress）；`collect` 全绿自动把该待办标记 done、失败退回 open。
-- **评估器保护**：`scripts/dev-eval.mjs`、`dev-guard.mjs`、`dev-loop.mjs`、`dev-improve.mjs`、`dev-policy.json`、`dev-lock.mjs`、`dev-lock.json`、`dev-backlog.mjs`、`dev-meta.mjs` 与门禁测试是 protected，候选改动一律拒绝；确需修改时由人工改基线后提交，再开下一轮。
+- **评估器保护**：`scripts/dev-eval.mjs`、`dev-guard.mjs`、`dev-loop.mjs`、`dev-improve.mjs`、`dev-policy.json`、`dev-lock.mjs`、`dev-lock.json`、`dev-backlog.mjs`、`dev-meta.mjs`、`dev-behavior.mjs` 与门禁测试是 protected，候选改动一律拒绝；
+- **加权连续分（12 项）**：权重在 `scripts/dev-policy.json` 的 `eval.weights`（go-build/go-test=3、eval-behavior=2、go-vet=2，其余 1）；`score=通过权重/总权重`，`gate = score≥0.999 且 required（eval-lock/eval-integrity/go-vet/go-build/go-test/eval-behavior）全过`；`eval-integrity` 校验门禁集合/权重/门槛不得被删减。`valid_parent` 改为 `gate`（非 1 分候选不进父代抽样）。
+- **隐藏行为测试**：`scripts/dev-behavior.mjs`（`eval-behavior`）检查 seed 提示词不得引用幽灵工具（asset_neighbors / asset_batch_add / spawn_task 及非 update_skill_file 的写法）、二开脚本 `node --check` 与关键测试存在、锁定清单一致。
+- **PR 草稿**：候选 `collect` 后运行 `node scripts/dev-loop.mjs pr --gen N` 生成 `docs/dev-loop-pr/genN.md`（标题/正文/改动文件/敏感路径/合并前检查清单），并把 worktree 改动提交到本地 `dev/genN` 分支；有 `gh` CLI 时打印 `gh pr create` 命令，无 gh 时按补丁或推送分支后手动开 PR，合并仍由人工完成。确需修改时由人工改基线后提交，再开下一轮。
 - **入档字段**：`genid/parent/agent/task/files/patch{path,sha256,bytes}/eval{dev_eval,score,results}/guard{ok,sensitive}/diff/valid_parent/review_required/notes`；`valid_parent=true` 才可成为后续父代；`dev-improve` 心跳也写 guard/diff 摘要并刷新待办队列。合入后 `node scripts/dev-loop.mjs cleanup --gen N` 清理 worktree 与分支。
 - **元层经验回写（dev-meta）**：二开或排障结束后，把通用经验写回 `skills/pdstz-dev/SKILL.md`、`docs/`（经验/方案文档）或 `db/team_bots_dev_seed.go`（3 个二开 Bot 的提示词模板）：
   `node scripts/dev-meta.mjs prepare --task "<经验回写说明>"` → 在 `meta<N>` worktree 内只改白名单文件 → `node scripts/dev-meta.mjs collect --gen N`（跑 `dev-guard --mode meta` 白名单守门 + `dev-lock verify` + `go test ./db/ -run TestTeamDevBotSeedsShape`，写入 `docs/dev-loop-patches/metaN.patch`，档案 `kind:"meta"`、`valid_parent=false`、`review_required=true`）→ 人工复核合并 → `cleanup --gen N`。

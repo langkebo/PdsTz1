@@ -19,6 +19,9 @@
  *        docs/dev-loop-patches/gen<N>.patch → 跑 dev-eval 门禁 → 追加
  *        docs/dev-archive.jsonl（valid_parent / score / review_required）。
  *
+ *   node scripts/dev-loop.mjs pr --gen <N> [--root <dir>] [--json]
+ *        为已 collect 的候选生成 PR 草稿（docs/dev-loop-pr/genN.md），并把 worktree 分支提交到本地 dev/genN。
+ *
  *   node scripts/dev-loop.mjs status [--root <dir>] [--json]
  *   node scripts/dev-loop.mjs cleanup --gen <N> [--root <dir>] [--json]
  *        移除 worktree 与分支（合入后清理，或废弃候选）。
@@ -428,8 +431,9 @@ function cmdCollect() {
   }))
   const passed = Number(summary.passed) || 0
   const total = Number(summary.total) || 0
-  const score = total > 0 ? passed / total : 0
-  const allPass = summary.ok !== false && total > 0 && passed === total && !summary.error
+  // 连续分：优先用 dev-eval 的加权分；老版 dev-eval 没有 score 时退回 passed/total
+  const score = typeof summary.score === 'number' ? summary.score : total > 0 ? passed / total : 0
+  const allPass = summary.ok === true && !summary.error
   const sensitive = (guardRes.sensitive || []).map((s) => s.path)
   const reviewRequired = sensitive.length > 0 || Boolean(summary.error)
 
@@ -464,6 +468,8 @@ function cmdCollect() {
     eval: {
       dev_eval: passed + '/' + total,
       score: Number(score.toFixed(4)),
+      weighted: { passed: summary.passedWeight, total: summary.totalWeight },
+      gate: Boolean(summary.ok),
       results,
       ...(summary.error ? { error: String(summary.error).slice(0, 300) } : {}),
     },
@@ -514,6 +520,84 @@ function cmdCollect() {
     console.log('  下一步：人工合并前在 worktree 复核 diff；合入后运行 dev-loop cleanup --gen ' + genid)
   }
   process.exit(allPass ? 0 : 1)
+}
+
+function cmdPr() {
+  assertGitRoot(rootDir)
+  const genid = Number(args.gen)
+  if (!genid) die('pr 需要 --gen <N>')
+  const state = readState(rootDir, genid)
+  const wt = state.worktree
+  if (!fs.existsSync(wt)) die('worktree 不存在: ' + wt)
+  const records = readArchive(rootDir)
+  const rec = records.find((r) => Number(r.genid) === genid)
+  // 重新跑一次守门，确保生成草稿时状态仍合规
+  const guardRes = runGuard(wt, state.base)
+  if (!guardRes.ok) {
+    die('dev-guard 拒绝，不能生成 PR 草稿：' + (guardRes.violations || []).map((v) => v.path + '(' + v.kind + ')').join(', '))
+  }
+  const files = guardRes.files || []
+  if (!files.length) die('gen' + genid + ' 没有改动文件，无法生成 PR 草稿')
+  // 提交 worktree 分支（不推主分支）
+  const add = git(wt, ['add', '-A', '--', '.', ...runtimeExcludes()])
+  if (add.status !== 0) die('git add 失败: ' + (add.stderr || '').trim())
+  const hasHead = git(wt, ['rev-parse', '--verify', '--quiet', 'HEAD'])
+  if (hasHead.status === 0) {
+    const diffQuiet = git(wt, ['diff', '--cached', '--quiet'])
+    if (diffQuiet.status !== 0) {
+      const commitMsg = 'dev-loop: gen' + genid + ' ' + String(state.task || '').slice(0, 60)
+      const commit = git(wt, ['-c', 'user.name=dev-loop', '-c', 'user.email=dev-loop@local', 'commit', '-q', '-m', commitMsg])
+      if (commit.status !== 0) die('提交 worktree 分支失败: ' + (commit.stderr || '').trim())
+    }
+  }
+  const body = []
+  body.push('## 自动生成（dev-loop gen' + genid + '）')
+  body.push('')
+  body.push('- task: ' + String(state.task || ''))
+  body.push('- agent: ' + String(state.agent || ''))
+  body.push('- parent: gen' + state.parent)
+  body.push('- base: `' + state.base + '`')
+  body.push('- worktree: `' + wt + '`')
+  body.push('- branch: `' + state.branch + '`')
+  if (rec && rec.eval) {
+    body.push('- dev-eval: ' + rec.eval.dev_eval + '，score=' + rec.eval.score + '，gate=' + (rec.eval.gate !== false) + '，valid_parent=' + rec.valid_parent + '，review_required=' + rec.review_required)
+  }
+  if (rec && rec.patch) body.push('- patch: `' + rec.patch.path + '`（' + rec.patch.bytes + ' bytes，sha256=' + String(rec.patch.sha256).slice(0, 12) + '…）')
+  body.push('')
+  body.push('### 改动文件（' + files.length + '）')
+  for (const f of files) body.push('- `' + f + '`')
+  if (guardRes.sensitive && guardRes.sensitive.length) {
+    body.push('')
+    body.push('### 需人工复核的敏感路径')
+    for (const s of guardRes.sensitive) body.push('- `' + s.path + '`（rule: ' + s.pattern + '）')
+  }
+  body.push('')
+  body.push('### 合并前检查')
+  body.push('- [ ] 人工复核 worktree diff（或 `docs/dev-loop-patches/gen' + genid + '.patch`）')
+  body.push('- [ ] 确认 `dev-guard` 通过、`dev-eval` 12 项全绿（score≥0.999，6 项 required 通过）')
+  body.push('- [ ] 敏感路径已由维护者确认')
+  body.push('- [ ] 合并后运行 `node scripts/dev-loop.mjs cleanup --gen ' + genid + '`')
+  const prBody = body.join('\n')
+  const title = 'dev-loop gen' + genid + ': ' + String(state.task || '二开候选').slice(0, 60)
+  const outDir = path.join(rootDir, 'docs', 'dev-loop-pr')
+  fs.mkdirSync(outDir, { recursive: true })
+  const mdPath = path.join(outDir, 'gen' + genid + '.md')
+  fs.writeFileSync(mdPath, '# ' + title + '\n\n' + prBody + '\n')
+  const ghAvailable = spawnSync('gh', ['--version'], { encoding: 'utf8', timeout: 10000 }).status === 0
+  if (jsonOnly) {
+    process.stdout.write(JSON.stringify({ ok: true, genid, title, body: prBody, markdown: mdPath, branch: state.branch, ghAvailable }, null, 2) + '\n')
+  } else {
+    console.log('# ' + title)
+    console.log('')
+    console.log(prBody)
+    console.log('')
+    console.log('[dev-loop] PR 草稿已写入: ' + mdPath)
+    if (ghAvailable) {
+      console.log('[dev-loop] 可用: gh pr create --base main --head ' + state.branch + ' --title "' + title.replace(/"/g, "'") + '" --body-file "' + mdPath + '"')
+    } else {
+      console.log('[dev-loop] 当前无 gh CLI：将 worktree 分支推送后，用上面正文手动开 PR；或直接按补丁人工合并。')
+    }
+  }
 }
 
 function cmdStatus() {
@@ -590,6 +674,9 @@ switch (cmd) {
   case 'cleanup':
     cmdCleanup()
     break
+  case 'pr':
+    cmdPr()
+    break
   default:
-    die('未知子命令: ' + cmd + '（可用：prepare / collect / status / cleanup）')
+    die('未知子命令: ' + cmd + '（可用：prepare / collect / pr / status / cleanup）')
 }

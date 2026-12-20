@@ -121,7 +121,7 @@ for (const x of cur) {
   if (prev === false && x.ok === true) fixes.push(x.label)
 }
 
-const allGood = summary.score === 1 && guard.ok
+const allGood = summary.ok === true && guard.ok
 const reviewRequired =
   guard.sensitive.length > 0 || !guard.ok || Boolean(summary.error) || regressions.length > 0
 
@@ -150,6 +150,8 @@ const rec = {
   eval: {
     dev_eval: summary.passed + '/' + summary.total,
     score: summary.score,
+    weighted: { passed: summary.passedWeight, total: summary.totalWeight },
+    gate: Boolean(summary.ok),
     results: cur.map((x) => ({ label: x.label, ok: x.ok, detail: x.ok ? '' : String(x.detail || '').slice(0, 300) })),
     ...(summary.error ? { error: String(summary.error).slice(0, 300) } : {}),
   },
@@ -173,8 +175,8 @@ if (!dry && fs.existsSync(backlogScript)) {
 }
 
 console.log(
-  '[dev-improve] genid=' + rec.genid + ' parent=' + rec.parent + ' score=' + summary.passed + '/' + summary.total +
-  ' guard=' + (guard.ok ? 'OK' : 'FAIL') + ' diff=' + diff.files.length + ' (+' + diff.additions + '/-' + diff.deletions + ')'
+  '[dev-improve] genid=' + rec.genid + ' parent=' + rec.parent + ' score=' + summary.passed + '/' + summary.total + ' weighted=' + summary.passedWeight + '/' + summary.totalWeight + ' (' + summary.score + ')' +
+  ' gate=' + (summary.ok ? 'PASS' : 'FAIL') + ' guard=' + (guard.ok ? 'OK' : 'FAIL') + ' diff=' + diff.files.length + ' (+' + diff.additions + '/-' + diff.deletions + ')'
 )
 for (const x of cur) console.log('  ' + (x.ok ? 'PASS' : 'FAIL') + '  ' + x.label + (x.ok ? '' : '  ' + String(x.detail || '').slice(0, 120)))
 for (const v of guard.violations) console.log('  GUARD ' + v.kind + ' ' + v.path + ' — ' + (v.reason || ''))
