@@ -915,6 +915,10 @@ func (s *Server) Handler() http.Handler {
 
 	// 二开自改进闭环审批/审计视图（只读汇总：档案/待办/补丁/PR 草稿/待收口 worktree/沙箱）
 	mux.HandleFunc("GET /api/dev/status", s.getDevStatus)
+	// 二开审批动作（人工触发，写操作）：合并补丁 / 拒绝 / 清理 worktree
+	mux.HandleFunc("POST /api/dev/approve", s.devLoopApprove)
+	mux.HandleFunc("POST /api/dev/reject", s.devLoopReject)
+	mux.HandleFunc("POST /api/dev/cleanup", s.devLoopCleanup)
 
 	// DSH 内核桥（「ARTEX 后端 + DSH」整合的结合点 1：界面互嵌 + 状态桥）
 	mux.HandleFunc("GET /api/dsh/status", s.getDSHStatus)

@@ -489,6 +489,16 @@ export const api = {
       ok: false,
       error: e instanceof Error ? e.message : String(e),
     })),
+  // 二开审批动作（人工触发）：合并补丁 / 拒绝 / 清理 worktree
+  devApprove: (genid: number, opts?: { allow_unsafe?: boolean; skip_cleanup?: boolean; note?: string }) =>
+    post<{ ok: boolean; genid?: number; merged?: string; cleanup?: string; error?: string; detail?: string }>("/dev/approve", {
+      genid,
+      ...opts,
+    }),
+  devReject: (genid: number, opts?: { skip_cleanup?: boolean; note?: string }) =>
+    post<{ ok: boolean; genid?: number; cleanup?: string; error?: string }>("/dev/reject", { genid, ...opts }),
+  devCleanup: (genid: number) =>
+    post<{ ok: boolean; genid?: number; cleanup?: string; error?: string }>("/dev/cleanup", { genid }),
 
   // ---- DSH 内核（server/dsh.go） ----
   dshStatus: () => get<DSHStatus>("/dsh/status"),

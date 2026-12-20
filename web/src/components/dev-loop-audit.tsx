@@ -2,6 +2,7 @@
 import * as React from "react";
 
 import { AlertTriangleIcon, CheckCircle2Icon, GitBranchIcon, RefreshCwIcon, ShieldCheckIcon } from "lucide-react";
+import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -53,6 +54,54 @@ export function DevLoopAudit() {
   React.useEffect(() => {
     void load();
   }, [load]);
+  const [busy, setBusy] = React.useState<string | null>(null);
+  const doApprove = async (r: DevArchiveRecord) => {
+    if (busy) return;
+    if (r.review_required) {
+      if (!window.confirm(`gen${r.genid} 标记 review_required（含敏感路径），确认已人工复核 diff 并允许合并？`)) return;
+    } else if (!window.confirm(`确认把 gen${r.genid} 的补丁合并到主工作区？（合并后请 git diff 复核并提交基线）`)) return;
+    setBusy(`approve-${r.genid}`);
+    try {
+      const res = await api.devApprove(r.genid, { allow_unsafe: Boolean(r.review_required) });
+      if (res.ok) toast.success(`gen${r.genid} 已合并：${res.merged || ""}${res.cleanup ? " · " + res.cleanup : ""}`);
+      else toast.error(res.error || res.detail || "合并失败");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "合并失败");
+    } finally {
+      setBusy(null);
+      void load();
+    }
+  };
+  const doReject = async (r: DevArchiveRecord) => {
+    if (busy) return;
+    if (!window.confirm(`确认拒绝 gen${r.genid} 并清理 worktree？补丁不会被合并。`)) return;
+    setBusy(`reject-${r.genid}`);
+    try {
+      const res = await api.devReject(r.genid);
+      if (res.ok) toast.success(`gen${r.genid} 已拒绝并清理`);
+      else toast.error(res.error || "拒绝失败");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "拒绝失败");
+    } finally {
+      setBusy(null);
+      void load();
+    }
+  };
+  const doCleanup = async (r: DevArchiveRecord) => {
+    if (busy) return;
+    if (!window.confirm(`清理 gen${r.genid} 的 worktree 与分支（不合并）？`)) return;
+    setBusy(`cleanup-${r.genid}`);
+    try {
+      const res = await api.devCleanup(r.genid);
+      if (res.ok) toast.success(`gen${r.genid} worktree 已清理`);
+      else toast.error(res.error || "清理失败");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "清理失败");
+    } finally {
+      setBusy(null);
+      void load();
+    }
+  };
 
   const dev = data?.dev;
   const pending = dev?.pending || [];
@@ -175,6 +224,7 @@ export function DevLoopAudit() {
                   <TableHead>需复核</TableHead>
                   <TableHead>沙箱</TableHead>
                   <TableHead>补丁</TableHead>
+                  <TableHead>审批</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -201,6 +251,40 @@ export function DevLoopAudit() {
                     </TableCell>
                     <TableCell className="max-w-[200px] truncate text-xs" title={r.patch?.path}>
                       {r.patch?.path || "—"}
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex flex-wrap gap-1">
+                        <Button
+                          size="sm"
+                          variant="default"
+                          className="h-7 px-2 text-xs"
+                          disabled={Boolean(busy) || !r.patch?.path || (r.eval?.gate === false)}
+                          title={!r.patch?.path ? "无补丁，无法合并" : r.eval?.gate === false ? "未通过门禁，不可合并" : "把补丁合并到主工作区"}
+                          onClick={() => void doApprove(r)}
+                        >
+                          {busy === `approve-${r.genid}` ? "合并中…" : "批准合并"}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 px-2 text-xs"
+                          disabled={Boolean(busy)}
+                          title="不合并，仅清理 worktree 与分支"
+                          onClick={() => void doReject(r)}
+                        >
+                          拒绝
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2 text-xs"
+                          disabled={Boolean(busy)}
+                          title="仅清理 worktree 与分支（不合并）"
+                          onClick={() => void doCleanup(r)}
+                        >
+                          清理
+                        </Button>
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))}
