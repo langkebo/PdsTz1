@@ -109,7 +109,7 @@ const checks = []
   } catch {
     // 没有 package.json 时只做文件存在性检查
   }
-  const mustScripts = ['dev-eval.mjs', 'dev-guard.mjs', 'dev-loop.mjs', 'dev-meta.mjs', 'dev-backlog.mjs', 'dev-lock.mjs', 'dev-behavior.mjs']
+  const mustScripts = ['dev-eval.mjs', 'dev-guard.mjs', 'dev-loop.mjs', 'dev-meta.mjs', 'dev-backlog.mjs', 'dev-lock.mjs', 'dev-behavior.mjs', 'dev-sync.mjs', 'dev-sandbox.mjs']
   for (const f of mustScripts) {
     const p = path.join(rootDir, 'scripts', f)
     if (!fs.existsSync(p)) {

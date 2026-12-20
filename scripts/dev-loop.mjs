@@ -14,10 +14,13 @@
  *        --from-backlog 取 docs/dev-backlog.json 最优先 open 待办作为任务（--backlog-id 指定项），
  *        prepare 时标记 in_progress，collect 全绿自动 done、失败退回 open。
  *
- *   node scripts/dev-loop.mjs collect --gen <N> [--root <dir>] [--json]
+ *   node scripts/dev-loop.mjs collect --gen <N> [--sandbox] [--root <dir>] [--json]
  *        对 worktree 跑 dev-guard（红线/评测器保护）→ 保存 git diff 到
  *        docs/dev-loop-patches/gen<N>.patch → 跑 dev-eval 门禁 → 追加
  *        docs/dev-archive.jsonl（valid_parent / score / review_required）。
+ *        --sandbox（或 env PDSTZ_DEV_SANDBOX=1）：优先用 scripts/dev-sandbox.mjs verify 在一次性
+ *        Docker 容器（无网络、只读挂载源码、资源上限、运行后销毁）内跑 dev-eval；docker/镜像
+ *        不可用时若未设 DEV_SANDBOX_ALLOW_LOCAL=1 则报错（不静默降级、不冒充沙箱通过）。
  *
  *   node scripts/dev-loop.mjs pr --gen <N> [--root <dir>] [--json]
  *        为已 collect 的候选生成 PR 草稿（docs/dev-loop-pr/genN.md），并把 worktree 分支提交到本地 dev/genN。
@@ -202,6 +205,35 @@ function runGuard(wt, base) {
     }
   }
   return out
+}
+
+/** 在一次性 Docker 容器里跑 dev-eval（--sandbox 模式）；不可用时返回 {degraded:true,...} 或失败 */
+function runEvalSandbox(wt) {
+  const sandboxScript = path.join(rootDir, 'scripts', 'dev-sandbox.mjs')
+  if (!fs.existsSync(sandboxScript)) return { ok: false, error: '缺少 scripts/dev-sandbox.mjs（无法进行沙箱校验）' }
+  const allowLocal = process.env.DEV_SANDBOX_ALLOW_LOCAL === '1'
+  const sArgs = [sandboxScript, 'verify', '--root', wt, '--json', ...(allowLocal ? ['--allow-local'] : [])]
+  const r = runNode(sandboxScript, sArgs, { timeout: 600000 })
+  let j
+  try {
+    j = JSON.parse(r.stdout)
+  } catch {
+    return { ok: false, error: 'dev-sandbox 输出不是 JSON: ' + (r.stdout || r.stderr || '').slice(0, 400), sandbox: { degraded: false } }
+  }
+  if (!j.eval) return { ok: false, error: j.error || j.note || 'dev-sandbox 校验未产生 eval 结果', sandbox: j.sandbox || { degraded: false } }
+  return {
+    ts: j.eval.ts || new Date().toISOString(),
+    root: wt,
+    score: j.eval.score,
+    passed: j.eval.passed,
+    total: j.eval.total,
+    passedWeight: j.eval.passedWeight,
+    totalWeight: j.eval.totalWeight,
+    ok: j.eval.gate === true,
+    results: j.eval.results || [],
+    sandbox: j.sandbox || { degraded: false, image: '' },
+    ...(j.eval.error ? { error: j.eval.error } : {}),
+  }
 }
 
 function runEval(wt) {
@@ -422,7 +454,14 @@ function cmdCollect() {
   fs.writeFileSync(patchAbs, diff.stdout)
   const patchInfo = { path: patchRel.replace(/\\/g, '/'), bytes: diff.stdout.length, sha256: sha256(diff.stdout) }
 
-  const summary = runEval(wt)
+  const useSandbox = Boolean(args.sandbox) || process.env.PDSTZ_DEV_SANDBOX === '1'
+  const summary = useSandbox ? runEvalSandbox(wt) : runEval(wt)
+  if (useSandbox && summary.error && !summary.total) {
+    // 沙箱不可用或报错：不要静默降级（除非 DEV_SANDBOX_ALLOW_LOCAL 已让 runner 降级）
+    if (jsonOnly) process.stdout.write(JSON.stringify({ ok: false, genid, error: summary.error, sandbox: summary.sandbox || null }, null, 2) + '\n')
+    else console.error('[dev-loop] 沙箱校验失败: ' + summary.error)
+    process.exit(2)
+  }
   const results = (summary.results || []).map((r) => ({
     label: r.label,
     ok: Boolean(r.ok),
@@ -474,6 +513,7 @@ function cmdCollect() {
       ...(summary.error ? { error: String(summary.error).slice(0, 300) } : {}),
     },
     guard: { ok: true, sensitive },
+    ...(useSandbox ? { sandbox: { degraded: Boolean(summary.sandbox && summary.sandbox.degraded), image: (summary.sandbox && summary.sandbox.image) || '', network: (summary.sandbox && summary.sandbox.network) || '' } } : {}),
     valid_parent: allPass,
     review_required: reviewRequired,
     commit: '',

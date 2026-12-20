@@ -1,0 +1,48 @@
+# syntax=docker/dockerfile:1
+#
+# PdsTz 二开自改进沙箱镜像（dev-sandbox）：
+# 只用于「二开候选 / 元层改动」的隔离校验，不用于渗透作业，不含业务凭据。
+# 与 Dockerfile.sandbox（工具执行沙箱）分开：本镜像只需要 Go + Node + git，镜像小、构建快。
+#
+# 构建（在仓库根目录）：
+#   docker build -f Dockerfile.dev-sandbox -t pdstz-dev-sandbox:latest .
+# 或：
+#   node scripts/dev-sandbox.mjs build
+#
+# 说明：
+#   - Node 22 + Go 1.24 均为官方镜像阶段拷贝，不引入完整发行版包；
+#   - 不装 npm 依赖：dev-eval 的 6 个 --check 脚本只用 Node 内置模块；
+#   - 容器以非 root 用户 dev 运行（uid 1000），工作目录 /workspace。
+FROM node:22-bookworm-slim AS node-stage
+FROM golang:1.24-bookworm AS go-stage
+
+FROM debian:bookworm-slim
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    TZ=Asia/Shanghai \
+    PATH=/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+
+# git 用于 dev-guard/dev-loop 的 diff；ca-certificates 供 go 在需要时访问代理；
+# 其余工具刻意不装，保持镜像小、攻击面小。
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git ca-certificates tzdata \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=node-stage /usr/local/bin/node /usr/local/bin/node
+COPY --from=node-stage /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
+RUN ln -s /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && ln -s /usr/local/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
+
+COPY --from=go-stage /usr/local/go /usr/local/go
+
+RUN useradd -m -u 1000 -s /bin/sh dev \
+    && mkdir -p /workspace \
+    && chown -R dev:dev /workspace /home/dev
+
+WORKDIR /workspace
+USER dev
+
+# 自检：构建后可直接验证工具链
+RUN node --version && npm --version && go version && git --version
+
+CMD ["sh", "-c", "node --version && go version"]
