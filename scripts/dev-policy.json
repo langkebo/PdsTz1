@@ -96,7 +96,8 @@
       "docs/dev-archive.jsonl",
       "docs/dev-loop-patches/**",
       "docs/dev-backlog.json",
-      "docs/dev-meta*.json"
+      "docs/dev-meta*.json",
+      "docs/dev-approval-audit.jsonl"
     ]
   },
   "sensitive": [

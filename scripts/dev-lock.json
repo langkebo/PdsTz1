@@ -2,7 +2,7 @@
   "version": 1,
   "algorithm": "sha256-lf-normalized",
   "note": "评测器/守门脚本/策略/门禁测试的 sha256（按 LF 归一内容计算，跨 Windows/Kali 一致）锁定清单；dev-lock.mjs 生成，dev-eval 首项 eval-lock 校验。人工修改受保护文件后运行 node scripts/dev-lock.mjs update 并随基线提交。",
-  "updatedAt": "2026-12-20T09:58:52.417Z",
+  "updatedAt": "2026-12-20T13:32:46.724Z",
   "files": {
     "Dockerfile.dev-sandbox": "8a113daf5fc411a2d996c2623a7c190bf9ff782e3ff550539b2cd15536eb9039",
     "db/team_bots_dev_seed_test.go": "62e8b2eaaac861f12aded14c47473f476079572db5864051db1a7a713a59c54e",
@@ -14,7 +14,7 @@
     "scripts/dev-lock.mjs": "ba87513cc04f49d9973900b45fa16df8b0dcfdebd934d8e20db676058e956498",
     "scripts/dev-loop.mjs": "b6f35b14bfaec58c6e928faf2018bc5c9289e7a3d0e006bafaea222157911559",
     "scripts/dev-meta.mjs": "65be97deb63a5dc8056f1551f876d021f68bff203d4e79669b53b9ff480aaab2",
-    "scripts/dev-policy.json": "d2e91a4bd927293862f465de244ba317a280dc5c6dca248508d4af0b7ca2d354",
+    "scripts/dev-policy.json": "187371278adaccaaf2db977fab168180ddaa89891ecfb72b32adb1ebefb8bbea",
     "scripts/dev-sandbox-offline.mjs": "2d4728db27fa2310fe72d197c87b63f93df2ea948a5247ab0d5341793e8bd0e0",
     "scripts/dev-sandbox.mjs": "0679f0f600117999c45cf5f4646b9bcecc3961e70f41afffdfd61e3be0e552aa",
     "scripts/dev-sync.mjs": "64009f714efa281a3cdedc3d7451c6edbc8e97eab07164bce2e8daeea0b901e4",
