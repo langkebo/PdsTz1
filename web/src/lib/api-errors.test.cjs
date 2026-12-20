@@ -130,3 +130,37 @@ test("dev approval actions POST to the right endpoints with the genid payload", 
   assert.ok(calls[2].url.endsWith("/dev/cleanup"));
   assert.deepEqual(calls[2].body, { genid: 7 });
 });
+
+test("devStatus keeps transport failures soft but surfaces HTTP error payloads from approval actions", async () => {
+  const exports = {};
+  const document = { cookie: "" };
+  const urls = [];
+  vm.runInNewContext(compiled, {
+    exports,
+    Error,
+    process: { env: {} },
+    URLSearchParams,
+    window: { location: { href: "/" } },
+    document,
+    localStorage: { getItem: () => "test-token", removeItem: () => {} },
+    require: (id) => {
+      if (id === "@/lib/mock/enabled") return { MOCK: false };
+      if (id === "@/lib/mock/handler") return { mockHandle: () => assert.fail("unexpected mock request") };
+      throw new Error(`Unexpected runtime import: ${id}`);
+    },
+    fetch: async (url) => {
+      urls.push(String(url));
+      if (String(url).includes("/dev/status")) throw new Error("network down");
+      return { ok: false, status: 409, json: async () => ({ error: "补丁校验失败", code: "gate_required" }) };
+    },
+  });
+  const status = await exports.api.devStatus();
+  assert.equal(status.ok, false);
+  assert.match(status.error, /network down/);
+  await assert.rejects(exports.api.devApprove(8), (error) => {
+    assert.equal(error.message, "补丁校验失败");
+    assert.equal(error.code, "gate_required");
+    return true;
+  });
+  assert.equal(urls.length, 2);
+});
