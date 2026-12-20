@@ -27,7 +27,15 @@ let rootDir = process.env.PDSTZ_ROOT || path.dirname(HERE)
 const ri = args.indexOf('--root')
 if (ri >= 0 && args[ri + 1]) rootDir = path.resolve(args[ri + 1])
 
-const GO = process.env.PDSTZ_GO || (process.platform === 'win32' ? 'C:/Users/tzd/sdk/go/bin/go.exe' : 'go')
+function resolveGo() {
+  if (process.env.PDSTZ_GO) return process.env.PDSTZ_GO
+  if (process.platform === 'win32') return 'C:/Users/tzd/sdk/go/bin/go.exe'
+  for (const p of ['/usr/local/go/bin/go', '/usr/bin/go']) {
+    if (fs.existsSync(p)) return p
+  }
+  return 'go'
+}
+const GO = resolveGo()
 const NODE = process.env.PDSTZ_NODE || process.execPath
 
 function run(label, cmd, cmdArgs, opts = {}) {

@@ -47,6 +47,12 @@ func TestTeamDevBotSeedsShape(t *testing.T) {
 		if strings.Contains(b.Prompt, "spawn_task 起子任务") {
 			t.Fatalf("%s prompt still suggests spawn_task for dev delegation", b.Key)
 		}
+		// 自改进闭环：提示词必须出现隔离 worktree / 守门 / 门禁 / 入档的关键命令与红线。
+		for _, need := range []string{"dev-loop.mjs", "dev-guard.mjs", "dev-eval.mjs", "dev-policy.json", "worktree", "dev-archive.jsonl"} {
+			if !strings.Contains(b.Prompt, need) {
+				t.Fatalf("%s prompt missing self-improvement loop marker %q", b.Key, need)
+			}
+		}
 	}
 }
 

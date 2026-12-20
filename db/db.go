@@ -189,6 +189,9 @@ func Open(dsn string) (*DB, error) {
 		if err := d.upgradeTeamDevPromptDrift(); err != nil {
 			return fmt.Errorf("upgrade team dev prompt drift: %w", err)
 		}
+		if err := d.upgradeTeamDevLoopPrompts(); err != nil {
+			return fmt.Errorf("upgrade team dev loop prompts: %w", err)
+		}
 		return nil
 	})
 	if err != nil {

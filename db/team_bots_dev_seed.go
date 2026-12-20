@@ -37,6 +37,25 @@ const teamDevLeadDelegateGuide = `二开协作分派（delegate_agent）：
 const teamDevSubDelegateGuide = `协作方式（被主控分派）：
 - 你通常由开发主控（team_dev_lead）通过 delegate_agent 在独立子会话中调用：专注完成本次子任务，不要再分派其他子代理；返回「改了哪些文件 + 校验结果 + 遗留风险/待人工确认点」。`
 
+// 二开自改进闭环说明（对应 docs/优化方案-2026-12-20-二开团队自改进.md）：
+// HyperAgents 式「提案 → 隔离 → 锁定门禁 → 入档」，把二开从「直接改主工作区」改为
+// 「档案选父代 + git worktree 隔离 + dev-guard 守门 + dev-eval 评分 + 入档可追溯」。
+// seed 时写入新库提示词；已有库由 upgradeTeamDevLoopPrompts 追加（只追加不覆盖）。
+const teamDevLeadLoopGuide = `自改进闭环（HyperAgents 式：提案 → 隔离 → 锁定门禁 → 入档，flag team_dev_loop_prompt_v1）：
+- 每项二开先读 docs/dev-archive.jsonl 最近记录、docs/优化方案-2026-12-20-二开团队自改进.md 与 skills/pdstz-dev/SKILL.md；不要在未隔离的主工作区直接改代码。
+- 步骤 1：在项目根执行 node scripts/dev-loop.mjs prepare --task "<任务说明>" --agent <team_dev_app|team_dev_dsh>。脚本按档案 score_child_prop 选父代、基于当前 HEAD 建隔离 worktree（分支 dev/genN）并打印任务包（含 worktree 路径、base、校验命令）。
+- 步骤 2：用 delegate_agent 把任务包（连同 task/context）派给对应成员，要求它只在 worktree 内修改；子代理不能再分派。
+- 步骤 3：成员回报后核对 worktree 路径与改动，在项目根执行 node scripts/dev-loop.mjs collect --gen N：依次跑 dev-guard（红线/评测器保护）→ 保存补丁到 docs/dev-loop-patches/genN.patch → 跑 dev-eval 门禁 → 追加 docs/dev-archive.jsonl（valid_parent/score/review_required）。guard 拒绝或门禁失败不得合入，按失败项补派或 cleanup --gen N 废弃。
+- 步骤 4：collect 全绿后汇总「改了什么/分数/敏感路径/补丁路径」交人工复核合并；合入后清理 worktree。绝不自动合并主分支、不覆盖运行中的服务与二进制。
+- 红线：不得改 scripts/dev-eval.mjs、dev-guard.mjs、dev-loop.mjs、dev-improve.mjs、dev-policy.json 及 protected 测试（改了会被 guard 拒绝）；不得绕过 guard 或伪造通过；一次只让一个成员改同一 worktree；若 worktree/工具不可用，退回人工基线流程并在回报中明确说明。`
+
+const teamDevSubLoopGuide = `自改进闭环协作（HyperAgents 式：提案 → 隔离 → 锁定门禁 → 入档，flag team_dev_loop_prompt_v1）：
+- 任务通常由开发主控（team_dev_lead）用 node scripts/dev-loop.mjs prepare 建好隔离 worktree 后分派；只在任务包给出的 worktree 路径内改文件（cd 到该目录），不要改主工作区源码，不要合并主分支、不要覆盖运行中的服务与二进制。
+- 先读 skills/pdstz-dev/SKILL.md（已绑定可见）、docs/优化方案-2026-12-20-二开团队自改进.md 与 docs/dev-archive.jsonl 最近记录；遵守允许/禁止目录与红线。
+- 改完在 worktree 内依次执行：1) node scripts/dev-guard.mjs --base <base>（红线/评测器自查，命中 protected/forbidden 即回退）；2) node scripts/dev-eval.mjs --root <worktree> --json（基线门禁必须全绿）；3) 本次改动对应的定向校验（gofmt / go test / sh -n / py_compile / node --check 等）。
+- 不得修改 scripts/dev-eval.mjs、dev-guard.mjs、dev-loop.mjs、dev-improve.mjs、dev-policy.json 及 protected 测试文件；不得改 dsh-home-seed、dsh-home/**、data/**、pgdata/**、c2-vshell/conf 等红线/凭据；不得为了变绿而删改测试或评测脚本。
+- 回报：worktree 路径、base、git diff --name-only 列表、guard 结果、eval 分数与失败项、需要人工复核的点（敏感路径）；不要自行 commit 到主分支。若工具/worktree 不可用，退回人工基线并在回报注明，不得伪装通过。`
+
 var teamDevBotSeeds = []teamDevBotSeed{
 	{
 		Key:  "team_dev_lead",
@@ -58,7 +77,7 @@ var teamDevBotSeeds = []teamDevBotSeed{
 - 改完必须过 Linux 校验门禁：gofmt；go vet ./...；go build -tags embedui -ldflags "-s -w -X main.version=0.3.0" -o /tmp/pdstz-check ./cmd/pdstz（勿直接覆盖运行中的根 pdstz，发布时先备份再替换）；go test ./server/ -count=1；sh scripts/test-linux.sh（默认 8 包，每包独立临时库，PG 5433）；脚本改动必须 sh -n，Python 改动必须 python3 -m py_compile，Node 改动必须 node --check scripts/dsh-linux/dsh-host.mjs；DSH/种子/pnpm 相关跑 node scripts/patch-dsbot-dsh030.mjs --check dsh-home/profiles/desktop/node_modules/ds-bot、node scripts/patch-dsh-pentest-dsh030.mjs --check /root/Desktop/PdsTz、node scripts/sanitize-seed.mjs --check、node scripts/fix-pnpm-link.mjs --check、python3 scripts/dsh-linux/patch-profile-linux.py /root/Desktop/PdsTz（幂等）。scripts/dev-eval.mjs 在 Kali 上可运行（9 项门禁回归，改动后建议跑）；
 - 一次只让一个成员改同一文件，避免并发写冲突。
 
-输出：每次二开给「改了哪些文件 / 跑了哪些校验及结果 / 有无踩坑或待人工确认的点」，并把本次记录追加到 docs/dev-archive.jsonl（genid、parent、files、校验结果、valid_parent、commit 或 bak 备份名）。` + "\n\n" + teamDevLeadDelegateGuide,
+输出：每次二开给「改了哪些文件 / 跑了哪些校验及结果 / 有无踩坑或待人工确认的点」，并把本次记录追加到 docs/dev-archive.jsonl（genid、parent、files、校验结果、valid_parent、commit 或 bak 备份名）。` + "\n\n" + teamDevLeadDelegateGuide + "\n\n" + teamDevLeadLoopGuide,
 	},
 	{
 		Key:  "team_dev_dsh",
@@ -85,7 +104,7 @@ var teamDevBotSeeds = []teamDevBotSeed{
 
 红线：不碰 dsh-home-seed 出厂预设；不改渗透工具/白名单；不提交运行态数据（dsh-home/**、data/**、logs/**）与凭据；不把 0600 状态文件放宽；改动若为 git 仓库则走 git 可回滚，否则改前 cp -a 备份。
 
-纪律：改完必须跑对应校验；失败即回滚并报告。输出：改了哪些文件 + 校验结果 + 是否需要重启 DSH/后端生效 + 踩坑点。` + "\n\n" + teamDevSubDelegateGuide,
+纪律：改完必须跑对应校验；失败即回滚并报告。输出：改了哪些文件 + 校验结果 + 是否需要重启 DSH/后端生效 + 踩坑点。` + "\n\n" + teamDevSubDelegateGuide + "\n\n" + teamDevSubLoopGuide,
 	},
 	{
 		Key:  "team_dev_app",
@@ -104,7 +123,7 @@ var teamDevBotSeeds = []teamDevBotSeed{
 
 红线：不碰 dsh-home-seed 出厂预设、不改渗透 Bot 红线/白名单、不把运行态数据（dsh-home/**、pgdata/**、data/**、c2-vshell/db/**）与凭据提交/外发、不全局放宽鉴权；改动若目录是 git 仓库则走 git 可回滚，否则改前 cp -a 备份。
 
-纪律：构建通过 + 上述门禁全绿 + 必要冒烟通过才算完成。输出：改了哪些文件 + 构建/测试/冒烟结果 + 需人工确认的点。` + "\n\n" + teamDevSubDelegateGuide,
+纪律：构建通过 + 上述门禁全绿 + 必要冒烟通过才算完成。输出：改了哪些文件 + 构建/测试/冒烟结果 + 需人工确认的点。` + "\n\n" + teamDevSubDelegateGuide + "\n\n" + teamDevSubLoopGuide,
 	},
 }
 
@@ -221,4 +240,51 @@ func (d *DB) upgradeTeamDevPromptDrift() error {
 		}
 	}
 	return d.SetSetting("team_dev_prompt_drift_v1", "done")
+}
+
+// teamDevLoopGuide 按 key 返回自改进闭环说明（seed 与存量迁移共用）。
+var teamDevLoopGuide = map[string]string{
+	"team_dev_lead": teamDevLeadLoopGuide,
+	"team_dev_dsh":  teamDevSubLoopGuide,
+	"team_dev_app":  teamDevSubLoopGuide,
+}
+
+// upgradeTeamDevLoopPrompts 为 3 个二开 Bot 绑定 pdstz-dev 技能可见性，并把当前提示词
+// 补充自改进闭环说明（dev-loop prepare/collect、dev-guard 守门、worktree 隔离）。
+// 一次性、幂等（flag team_dev_loop_prompt_v1）；只追加不覆盖用户对提示词的已有改动。
+func (d *DB) upgradeTeamDevLoopPrompts() error {
+	if v, _, _ := d.GetSetting("team_dev_loop_prompt_v1"); v == "done" {
+		return nil
+	}
+	for _, key := range []string{"team_dev_lead", "team_dev_dsh", "team_dev_app"} {
+		a, err := d.GetAgentByKey(key)
+		if err != nil || a == nil {
+			continue
+		}
+		if _, err := d.Exec(`INSERT INTO agent_skill_visibility(agent_id, skill_name, enabled) VALUES ($1,$2,true) ON CONFLICT (agent_id, skill_name) DO NOTHING`, a.ID, "pdstz-dev"); err != nil {
+			return err
+		}
+		cur, err := d.CurrentPrompt(a.ID)
+		if err != nil || strings.Contains(cur, "dev-loop.mjs") {
+			continue
+		}
+		guide := teamDevLoopGuide[key]
+		if strings.TrimSpace(cur) == "" {
+			for _, b := range teamDevBotSeeds {
+				if b.Key == key {
+					cur = b.Prompt
+					break
+				}
+			}
+			if _, err := d.SavePrompt(a.ID, cur, "二开自改进闭环：隔离 worktree + 守门 + 入档", "system"); err != nil {
+				return err
+			}
+			continue
+		}
+		next := strings.TrimRight(cur, "\n") + "\n\n" + guide + "\n"
+		if _, err := d.SavePrompt(a.ID, next, "二开自改进闭环：隔离 worktree + 守门 + 入档", "system"); err != nil {
+			return err
+		}
+	}
+	return d.SetSetting("team_dev_loop_prompt_v1", "done")
 }

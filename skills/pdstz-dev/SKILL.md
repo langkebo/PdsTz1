@@ -1,7 +1,7 @@
 ---
 name: pdstz-dev
-description: "在 Kali Linux 上二开/维护 PdsTz 项目自身时用：改 Go 后端、Next 前端、DSH Linux 宿主/插件/profile 补丁、vshell C2 与 Linux 启动/打包链；含改动前必读清单、允许/禁止目录、必跑校验命令、常见坑与回滚方式。"
-version: 1.1.0
+description: "在 Kali Linux 上二开/维护 PdsTz 项目自身时用：改 Go 后端、Next 前端、DSH Linux 宿主/插件/profile 补丁、vshell C2 与 Linux 启动/打包链；含自改进闭环（dev-loop 隔离 worktree / dev-guard 红线守门 / dev-eval 门禁 / dev-archive 档案）、必读清单、允许/禁止目录、必跑校验、常见坑与回滚。"
+version: 1.2.0
 author: pdstz
 license: MIT
 platforms: [linux]
@@ -32,10 +32,11 @@ metadata:
 ## 改动前必读（按顺序）
 
 1. `docs/优化方案-2026-12-18.md` —— 问题清单 + 优化方案 + **「三·补、二开经验与教训」**（注意其中部分命令/路径属于旧开发平台时代，Kali 上以本技能清单为准）。
-2. `docs/跨平台兼容与C2替换方案-2026-12-19.md` —— Linux 运行面、C2/DSH 替换、交付清单与 §6.2 全面审查修复验证。
-3. `docs/现状-0.3.0.md` —— 当前架构与 §七 全面审查修复记录。
-4. `docs/开发方案.md` §十「关键风险与注意事项」与 §5.3。
-5. 本次要动的那块：DSH 相关看 `docs/DSH内核接入方案.md`，界面看 `docs/界面修复完善计划.md`，打包/安装看 `docs/跨平台兼容与C2替换方案-2026-12-19.md` §6.3。
+2. `docs/优化方案-2026-12-20-二开团队自改进.md` —— 二开自改进闭环：父代选择、隔离 worktree、机器守门、评估门禁与入档。
+3. `docs/跨平台兼容与C2替换方案-2026-12-19.md` —— Linux 运行面、C2/DSH 替换、交付清单与 §6.2 全面审查修复验证。
+4. `docs/现状-0.3.0.md` —— 当前架构与 §七 全面审查修复记录。
+5. `docs/开发方案.md` §十「关键风险与注意事项」与 §5.3。
+6. 本次要动的那块：DSH 相关看 `docs/DSH内核接入方案.md`，界面看 `docs/界面修复完善计划.md`，打包/安装看 `docs/跨平台兼容与C2替换方案-2026-12-19.md` §6.3。
 
 ## 允许 / 禁止目录（红线）
 
@@ -44,6 +45,7 @@ metadata:
 - **禁止**：改 `dsh-home-seed/`（出厂 7 Bot 渗透预设，交付给客户保持不变）；改渗透 Bot 的 instructions / 红线；把 `dsh-home/**`、`pgdata/**`、`data/**`、`c2-vshell/db/**`、`*.log`、`.drt_config.json`、`.credentials.yaml`、`__pycache__`、`*.pyc` 等运行态数据/凭据提交或外发（`.drt_config.json` 只使用短时服务 token，权限 0600）。
 - **禁止**：全局放宽鉴权（`PDSTZ_NOAUTH_*` 只能放行 loopback 且保留标记可审计；不要削弱登录失败限流与 JWT `pwd_ver` 改密失效机制）。
 - **禁止**：手改 `dsh-linux/node_modules`；不要为了 Linux 问题去改历史便携链的 Electron asar / PE / 批处理文件（Kali 不加载它们；相关补丁脚本仅按需维护历史兼容）。
+- **机器守门**：`scripts/dev-policy.json` 定义 protected（评测器/策略/门禁测试，候选禁止改）、forbidden（运行态/凭据/出厂种子，候选禁碰）、sensitive（敏感路径，合并需人工复核）；候选改动必须通过 `node scripts/dev-guard.mjs --base <ref>`，代码层强制，不靠提示词自觉。
 
 ## 改动后必跑校验（Kali 基线，缺一不可）
 
@@ -74,11 +76,22 @@ sh scripts/precheck-linux.sh --root /root/Desktop/PdsTz
 > 前端改动还要：`cd web && NEXT_EXPORT=1 npx next build` → 把 `web/out` 内容复制到 `server/webui/dist` → 重新 `go build -tags embedui -ldflags "-s -w -X main.version=0.3.0" -o pdstz ./cmd/pdstz`（覆盖根 `pdstz` 前先备份，重启后端后生效；否则页面 404）。
 > 启动/运行后自检：`GET /api/health` 返回 200；受保护接口无 token 返回 401、带 token 返回 200；`GET /api/dsh/selfcheck` 为 `overall=ok`；`data/dsh-linux.json`、`data/dsh-port.json` 权限为 `0600`。
 > 打包验证：`sh scripts/package-linux.sh --version 0.3.0 --skip-build` → `cd output/pdstz-linux-0.3.0 && sha256sum -c SHA256SUMS`；新包可解压后用 `install-linux.sh --prefix /tmp/... --no-systemd --no-start --skip-pip` 验证（勿覆盖或中断现有服务）。
-> 注意：`scripts/dev-eval.mjs` 目前只适用于旧开发平台（Go 与二进制路径为旧平台硬编码），Kali 上以本清单为准，不要因它失败而误判。
+> 注意：`scripts/dev-eval.mjs` 在 Windows 与 Kali 均可运行（自动探测 Go 路径），当前为 9 项门禁；改写后跑 `node scripts/dev-eval.mjs --root <项目根> --json`，应输出 `score` 字段且全绿。
+
+## 自改进闭环（dev-loop / dev-guard / 隔离 worktree）
+
+> 参考 `facebookresearch/HyperAgents` 的「选父代 → 沙箱改写 → 冻结评估 → 入档晋升」，映射到 PdsTz 的可控版本；详细方案见 `docs/优化方案-2026-12-20-二开团队自改进.md`。
+
+- **不直接改主工作区**：先 `node scripts/dev-loop.mjs prepare --task "<任务>" --agent <team_dev_app|team_dev_dsh>`；脚本按 `docs/dev-archive.jsonl` 的 `score_child_prop` 选父代、基于当前 `HEAD` 建 `dev/genN` 分支与 `../PdsTz-worktrees/genN` 隔离 worktree，并打印任务包。主工作区需已提交（已跟踪文件干净）。
+- **只改 worktree**：在任务包给出的 worktree 内改文件；运行期目录通过链接/复制注入（`dsh-home`、`dsh-home-seed`、`resources`、`web/node_modules` 为链接，`server/webui/dist` 为副本），不要手改它们。
+- **守门（红线）**：`node scripts/dev-guard.mjs --base <base>` 检查候选 diff；命中 protected/forbidden 退出码 1，必须回退；sensitive 仅提示人工复核。主控收口用 `node scripts/dev-loop.mjs collect --gen N`（内部用主工作区的可信策略跑 guard 与 dev-eval，保存补丁到 `docs/dev-loop-patches/genN.patch`，写 `docs/dev-archive.jsonl`）。
+- **评估器保护**：`scripts/dev-eval.mjs`、`dev-guard.mjs`、`dev-loop.mjs`、`dev-improve.mjs`、`dev-policy.json` 与门禁测试是 protected，候选改动一律拒绝；确需修改时由人工改基线后提交，再开下一轮。
+- **入档字段**：`genid/parent/agent/task/files/patch{path,sha256,bytes}/eval{dev_eval,score,results}/guard{sensitive}/valid_parent/review_required/notes`；`valid_parent=true` 才可成为后续父代。合入后 `node scripts/dev-loop.mjs cleanup --gen N` 清理 worktree 与分支。
+- **能力边界**：可自动化为「候选提案 + 锁定门禁 + 入档」；合并仍由人工复核（sensitive 路径必看）。渗透 Bot 预设、鉴权/RBAC、C2 配置、发布与运行态数据不在自改进范围内。
 
 ## 常见坑（踩过的，务必注意）
 
-- **Kali 不依赖历史便携链**：不存在历史便携执行链（PE/批处理/Electron asar）；DSH 由 `node scripts/dsh-linux/dsh-host.mjs` 承载；后端 `pdstz` 默认 `:8787`，vshell 为 `c2-vshell/vshell`（`:8095`），免登录代理 `:8096`，代理池 `:19991`，DSH `:43110`，PG `:5433`。
+- **Kali 不依赖历史便携链**：不存在历史便携执行链（PE/批处理/Electron asar）；DSH 由 `node scripts/dsh-linux/dsh-host.mjs` 承载；后端 `pdstz` 默认 `:18810`，流量代理 `:18811`，代理池 `:18812`，DSH `:18813`，vshell 为 `c2-vshell/vshell`（`:8095`），免登录代理 `:8096`，PG `:5433`。
 - **`sh` 是 dash**：脚本用 `set -eu`，不要用 `[[ ]]`、数组、花括号展开等 bash 扩展；改完必须 `sh -n`。
 - **DSH 生命周期**：`data/dsh-linux.json` 是 Linux 状态权威文件，缺失会被判定未运行；`dsh-host.mjs` 原子写 0600、退出/信号同步清理、保留退出码、防重入 shutdown；用户 Stop 后 `dsh_guard` 不自动重拉；不要用 `node -e "import('./scripts/dsh-linux/dsh-host.mjs')"` 试跑（会缺环境变量并留脏状态）；停 DSH 用后端 `/api/dsh/stop` 或按进程组清理，别只杀父进程。
 - **C2 vshell**：`server/c2.go` 已修复 Start 自死锁与 Stop 锁内阻塞；`c2-vshell/conf/setting.conf` 含账号/口令/license，权限必须 600 且不能外发；Linux 口令读取顺序为 env > config > `setting.conf`。
@@ -87,7 +100,7 @@ sh scripts/precheck-linux.sh --root /root/Desktop/PdsTz
 - **Node / 前端**：用 `node`/`npx`，不要假设 Electron；`fix-pnpm-link.mjs` 修复 pnpm 的 `require.resolve`；前端静态导出用 `NEXT_EXPORT=1 npx next build`，复制 `web/out` 到 `server/webui/dist` 后必须重编 Go 二进制。
 - **鉴权 / 凭据**：0.3.0 DSH 用 `dsh-desktop-session` cookie；JWT 校验 `pwd_ver`；`data/dsh-port.json` 与 `.drt_config.json` 为 0600；不要在日志/提交中打印 token、口令或 `setting.conf` 内容。
 - **egress-jail**：`scripts/egress-jail.sh` 会改 iptables 规则，非必要不要执行 apply/verify，避免断开现有网络；改动先做 `sh -n` 与规则审查。
-- **运行中服务**：端口可能已被 `8787/8095/8096/43110/19991/5433` 占用；不要直接覆盖运行中的 `pdstz`（先构建到临时路径，备份后替换并重启）；测试用临时 prefix/端口，`precheck-linux.sh` 会对占用端口给 WARN。
+- **运行中服务**：端口可能已被 `18810/18811/18812/18813/8095/8096/5433` 占用；不要直接覆盖运行中的 `pdstz`（先构建到临时路径，备份后替换并重启）；测试用临时 prefix/端口，`precheck-linux.sh` 会对占用端口给 WARN。
 - **跨平台 Go 代码**：平台差异放构建标签/条件文件（如 `server/deshell_other.go` / `server/deshell_windows.go`），避免在公共文件写平台专属 syscall。
 - **交付包剥离**：打包剔除 `.drt_config.json`、`.credentials.yaml`、`__pycache__`、`*.pyc`、日志、`mcp-servers` 下旧平台可执行文件、DSH 历史运行时缓存；不要绕过打包脚本手工塞回。
 

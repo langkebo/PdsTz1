@@ -63,6 +63,6 @@ Desbot 以「一个团队」而非「一个助手」的方式工作。团队由 
 | `/system` 团队人格 | 仅存在于描述 | `db/team_bots_seed.go`：5 个人格 + `team_rules_v1`（TEAM_RULES 追加到 5 个团队 Bot prompt，`team_des` 另加 MAIN_RULES） |
 | 角色总数 | 7 Bot | 7 团队 Bot + **3 个二开专门 Bot**：`team_dev_lead`（二开负责人）/ `team_dev_dsh`（DSH/插件方向）/ `team_dev_app`（PdsTz 应用后端方向），`team_bots_dev_v1` 标记，agents 表 15→18 |
 | 前端呈现 | — | `/chat` 页显示二开 Bot 角色徽标 + i18n 文案（`web/src/i18n/messages.ts`） |
-| 自改进 | — | `scripts/dev-eval.mjs` 8/8 门禁 + `dev-improve.mjs` 档案（`docs/dev-archive.jsonl`），automation「PdsTz 二开自改进周期」每日 09:00 |
+| 自改进 | — | `scripts/dev-eval.mjs` 9/9 门禁 + 闭环三件套：`dev-loop.mjs`（隔离 worktree/选父代/入档）、`dev-guard.mjs` + `dev-policy.json`（红线与评测器保护）、`dev-improve.mjs`（每日评估心跳）；档案 `docs/dev-archive.jsonl` + `docs/dev-loop-patches/`，automation「PdsTz 二开自改进周期」每日 09:00；详见 [`优化方案-2026-12-20-二开团队自改进.md`](优化方案-2026-12-20-二开团队自改进.md) |
 
 > 一句话：**七个原团队角色的职责与协作规则不变，0.3.0 只是换了 DSH 承载；另在团队侧新增了 3 个二开专门 Bot 用于维护本项目本身。** 详细差异见 [`现状-0.3.0.md`](现状-0.3.0.md)。
