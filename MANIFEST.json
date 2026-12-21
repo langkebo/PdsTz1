@@ -1,0 +1,409 @@
+{
+  "schema": "pdstz-rebuild-manifest/v1",
+  "project": "pdstz",
+  "generated": "2026-12-16",
+  "note": "pdstz 复刻工程资产清单。status: source=已完成源码级改造的组件；vendored=从完整版归档提取并哈希锁定的二进制；excluded=不迁入/构建时移除；missing=上游缺失（不重建）；artifact=已构建产物；planned=待构建。",
+  "source_archive": {
+    "path": "I:/REA/DesBot/DRT-DSBOT.7z",
+    "size_bytes": 1586575751,
+    "sha256": "37769440298a42adde5c9448e573aab5bc39bb02fb60b6259cd3e9e3dc6e7627",
+    "note": "完整版安装包归档；vendor 两个二进制与 workflow-pipeline 组件（A线/B线管线）提取自该归档并锁定哈希"
+  },
+  "external_inputs": [
+    {
+      "id": "lite-base",
+      "path": "I:/REA/DesBot/DSBOT-LITE-20261119/DSBOT-LITE",
+      "status": "external-input",
+      "key_files": {
+        "DesRedTeam.exe": "df09fd8df7a5c394efcce146bce2a82d8b09d382b6bafdb2c9afb53684f2ffd1",
+        "resources/app.asar": "37554cd75e91549f63ed70cfb58ce7b1b69acb8e5813601050f3824ec7281890",
+        "resources/python/python.exe": "1a078825122b059f04b6c1545909f1d3ed0838dd24ab80d1c7fa60ca68ff9af5",
+        "dsh-home/bot/state.json": "fa780b7b2e795a6686a4c41e644c08dca70eaeff1b40868659d1bf31da0aa29d",
+        "version": "3e1e0322d949de3be7e5b9883a0c8014660aafa67e417a7d86b281e9733829a1"
+      },
+      "note": "LITE 运行底座（只读外部输入，不移动）；构建时 robocopy /E 到 output/pdstz"
+    },
+    {
+      "id": "archive-7z-drt-dsbot",
+      "path": "I:/REA/DesBot/DRT-DSBOT.7z",
+      "status": "external-input",
+      "size_bytes": 1586575751,
+      "sha256": "37769440298a42adde5c9448e573aab5bc39bb02fb60b6259cd3e9e3dc6e7627",
+      "note": "构建不再解压该归档（vendor 二进制与 workflow-pipeline 组件均已提取并锁哈希）；仅作取证与补充来源"
+    }
+  ],
+  "decisions": {
+    "brand": "表层品牌：启动器 start-pdstz.bat、页面/窗口标题、包名、文档与产物名改 pdstz；DesRedTeam.exe 文件名/图标、app.asar productName 不改",
+    "skills_platform": "技能 Windows + Linux 双平台（Python 脚本 pathlib/sys.platform/os.environ 适配）；宿主二进制仍 Windows PE",
+    "delivery": "不打包 EXE / 不做便携版单文件自解压；产物为运行目录 output/pdstz/",
+    "credentials": "口令保持不变：DRT admin/admin123；DesShell admin/Wsn!7Qm2Rt9Lx4（README 明示）",
+    "workflow": "按完整版实现：archive 内 resources/workflow/A线-workflow-pipeline/ 实际含完整管线（mcp_server.py 注册 25 个 workflow_* 工具 + fs.exe/spray.exe/ehole.exe + 56 个 Python 脚本）。已提取为 components/workflow-pipeline 并跨平台适配，构建到 stage resources/workflow 并启用 mcp-workflow；剔除历史扫描产物（results、url.txt 等）与 5 个 404 垃圾 .ts",
+    "no_vault": "无加密/无授权：不随包 vault-assets 密文；app.asar 直通块不注入密钥、不设 DSH_VAULT_*；构建时移除 vault 插件/预设/凭据页"
+  },
+  "references": [
+    {
+      "file": "reference/drt-launch.region.js",
+      "bytes": 8348,
+      "sha256": "071ec98e2cc2dffde57a6e7fcb45512b70c03a6e2d4f40070638e26b79b95565",
+      "shipped": false
+    },
+    {
+      "file": "reference/drt-lite.exe.orig",
+      "bytes": 46198784,
+      "sha256": "d5c1a35ca8babd78e480a427258532d317293a6a69c7917fd6f229a7604c52a9",
+      "shipped": false
+    },
+    {
+      "file": "reference/dsh-desktop-host.js",
+      "bytes": 14088,
+      "sha256": "6ae7cb9d57516b73c8aa4317c514ed81d28f2680efcee56d8faf2e588bb28c48",
+      "shipped": false
+    },
+    {
+      "file": "reference/dsh-skill-index.js",
+      "bytes": 23721,
+      "sha256": "4b88621be4e7ff09b05c175fc6dcb67e77a22e5c5570e3aa603338b2937ea791",
+      "shipped": false
+    },
+    {
+      "file": "reference/home-paths.js",
+      "bytes": 8228,
+      "sha256": "9877a6117c5def69b61fae12f70a7a7400894a9dc4a9f7069ce4cc58aeb66e9d",
+      "shipped": false
+    },
+    {
+      "file": "reference/main.extracted.js",
+      "bytes": 596022,
+      "sha256": "84341419e67eac3133590b9683b481e15a045620fa52f6408ae92b832b249736",
+      "shipped": false
+    },
+    {
+      "file": "reference/main.stripped.js",
+      "bytes": 535246,
+      "sha256": "19eef90aab846e3af1d708d7d4fde13b6cd31b6a10e8e74858657a0c5866c16c",
+      "shipped": false
+    },
+    {
+      "file": "reference/main.upstream.stripped.js",
+      "bytes": 528542,
+      "sha256": "b50c6a13f86142d5797601ad733ec9c5d1410d0f6441fb034e163f2b9bb91e9a",
+      "shipped": false
+    },
+    {
+      "file": "reference/mcp-autowire.section.js",
+      "bytes": 7766,
+      "sha256": "782eb0d479b3132459a10da17afe93f9ea0097a9891baf3835087012bda0e6e8",
+      "shipped": false
+    },
+    {
+      "file": "reference/mcp-passthrough.section.js",
+      "bytes": 1303,
+      "sha256": "c721af3383f6e063e3812f50e828457223ef9e4e68b7bc2a945535d20397f8a3",
+      "shipped": false
+    },
+    {
+      "file": "reference/noauth-strip-prefix.js",
+      "bytes": 1249,
+      "sha256": "e5730aa9f87d91868a19e3808822cc31f4a4addd6aa2c009bb8c220696542a4c",
+      "shipped": false
+    },
+    {
+      "file": "reference/skill-fs-index.js",
+      "bytes": 29788,
+      "sha256": "783214a95cc531c82567925ed0afabfdee5c091a56c4b1c1e1bce523b948ee02",
+      "shipped": false
+    },
+    {
+      "file": "reference/vault-strip-prefix.js",
+      "bytes": 4321,
+      "sha256": "6785ba6cd794134d3bb3dad43b237a3ee7e4aa1cc3002ce7c676283f87da230b",
+      "shipped": false
+    }
+  ],
+  "components": [
+    {
+      "id": "drt-web-frontend",
+      "layer": "L5-呈现层",
+      "status": "source",
+      "source": "7z:resources/drt-runtime/web/（随后按 pdstz 表层品牌修改）",
+      "target": "components/drt-platform/resources/drt-runtime/web/",
+      "desc": "DRT 单页应用主界面；pdstz 表层品牌（title/品牌词）已改；无远端隧道地址",
+      "file_count": 79,
+      "key_files": {
+        "templates/index.html": "d377fd71f6fe3fe8caf9d94c1c97f8bf096ee52b3595d3f040544b0fede4bd09",
+        "static/js/dsh-bridge-fixed3081.js": "9ed4ddabf4d801be3a3fc67967abf3f09349cb8dd3ae06d419c34864d56248ae",
+        "static/js/chat.js": "88dcfd054305faede8d680756965b8560d78134b7e02f42021d6a0855c202cbf"
+      }
+    },
+    {
+      "id": "drt-platform-config",
+      "layer": "L5-呈现层",
+      "status": "source",
+      "source": "7z:resources/drt-runtime/config.yaml",
+      "target": "components/drt-platform/resources/drt-runtime/config.yaml",
+      "desc": "DRT 平台配置（端口 8080；口令 admin/admin123 按用户决策保持不变）",
+      "sha256": "892e27c6e5c30d9e5713402b92c02af77df4ff30a50b799e08d98ac225647d31",
+      "bytes": 31455
+    },
+    {
+      "id": "pentrack",
+      "layer": "L1-执行层/知识图谱",
+      "status": "source",
+      "source": "7z:resources/pentrack/",
+      "target": "components/pentrack/resources/pentrack/",
+      "desc": "知识图谱与项目持久化 MCP（66 文件）",
+      "file_count": 66,
+      "key_files": {
+        "mcp_server.py": "f78ed7bed890cbb0d5f799f20de8aa6ffb5949cfb569de95344cb2c32a72f785",
+        "pentrack.py": "9e4973402a61feeab87f8d275a241a5e9ff6a7c994bdcebe4235393291fa54b9",
+        "core/db.py": "1125f15bfdaf5fa27b77825408eeaa645a2c12036c7b0a05cf3bf97fa840c811"
+      }
+    },
+    {
+      "id": "vshell-mcp",
+      "layer": "L1-执行层/C2适配",
+      "status": "source",
+      "source": "7z:resources/desshell/vshell_mcp/",
+      "target": "components/c2-deshell/resources/desshell/vshell_mcp/",
+      "desc": "DesShell C2 HTTP API → 25 个 MCP 工具；默认 base URL 127.0.0.1:8095",
+      "file_count": 5,
+      "key_files": {
+        "server.py": "e56dfc986e98bee2d09d40629a19940953e52b28d306fb436c59d775f3d2ffc1"
+      }
+    },
+    {
+      "id": "c2-panel",
+      "layer": "L5/L1-C2面板",
+      "status": "vendored",
+      "source": "7z:c2/www（657 个 hash 命名 JS + 32 CSS，编译产物，无 .vue/.ts/.tsx 源码）, c2/start.bat, c2/listeners.json, c2/说明.txt",
+      "target": "components/c2-panel/",
+      "desc": "DesShell C2 面板前端（编译产物，原发行包成品）+ 启动脚本 + 监听器配置（699 文件）；前端源码在 7z 与 src 原始树中均不存在，无法从源码重建",
+      "file_count": 699,
+      "key_files": {
+        "www/index.html": "643abccc815c88274088e60307ce3276ad1a474a1403f8628375aab990fa2790",
+        "listeners.json": "b4ead35ce1048a9ccfcd0d43adfc7a93445b8498815b37bc8be81ec06d4606aa",
+        "start.bat": "82386e91da20dcde1c3c317fec7aacc6f0b280873db27edc2e451226aec175d8"
+      }
+    },
+    {
+      "id": "skills-plaintext-79",
+      "layer": "L4-团队技能库(明文)",
+      "status": "source",
+      "source": "明文 79 技能（447 文件 / 79 SKILL.md；Windows + Linux 双平台适配）",
+      "target": "components/skills/",
+      "desc": "79 个明文技能，构建时复制到 dsh-home/skills；唯一技能来源（无 vault 密文）",
+      "file_count": 447,
+      "content_hash": "fbb96eb043481cd3c5c4cc38cce467f25dfb34a51d5695bb89ccd8bc5f88f4f1",
+      "note": "content_hash 算法同 verify-skills-79.mjs（相对路径排序 + 每文件 sha256 拼接后整体 sha256）"
+    },
+    {
+      "id": "drt-data-template",
+      "layer": "L5-交付/运维",
+      "status": "source",
+      "source": "DRT 模板库 conversations.db（reset-drt-admin.mjs 重置 admin/admin123）",
+      "target": "components/drt-data-template/conversations.db",
+      "desc": "构建时复制到 resources/drt-runtime/data/conversations.db",
+      "sha256": "252607c2617cb04695a048afaa2c98af09f3574e216d0556045b8a0d4730f0b0",
+      "bytes": 851968
+    },
+    {
+      "id": "ds-bot-master",
+      "layer": "L4-团队层",
+      "status": "source",
+      "source": "src/04-ds-bot-plugin/",
+      "target": "components/ds-bot/",
+      "desc": "ds-bot 插件 master（源码参考；运行态使用 LITE 底座内已装版本）",
+      "file_count": 2790
+    },
+    {
+      "id": "plugin-dev-sources",
+      "layer": "L3-能力层",
+      "status": "source",
+      "source": "src/08-plugin-work/",
+      "target": "components/plugin-work/",
+      "desc": "二开插件工作物（源码参考）",
+      "file_count": 177
+    },
+    {
+      "id": "runtime-baseline",
+      "layer": "L2/L3-只读基线",
+      "status": "source",
+      "source": "src/07-runtime-baseline-20261119/",
+      "target": "components/runtime-baseline/",
+      "desc": "运行时只读基线（2,833 文件）",
+      "file_count": 2833
+    },
+    {
+      "id": "bundled-resources",
+      "layer": "L5-会话预设/工具",
+      "status": "source",
+      "source": "7z/REBUILD: resources/（bundled ds-bot 完整版 + agent-presets/tools + work-memory-template）",
+      "target": "components/resources/",
+      "desc": "完整版资源参考（2,795 文件；运行态以 LITE 底座内 resources 为准）",
+      "file_count": 2795
+    },
+    {
+      "id": "team-seed",
+      "layer": "L4-团队种子",
+      "status": "source",
+      "source": "7z/REBUILD: 06-team-seed/",
+      "target": "components/team-seed/",
+      "desc": "团队种子（7 Bot / 1 群 / 3 Main Bot + 渗透会话种子库），3 文件",
+      "file_count": 3
+    },
+    {
+      "id": "workflow-pipeline",
+      "layer": "L1-执行层",
+      "status": "source",
+      "source": "7z:resources/workflow/A线-workflow-pipeline/（99 条目 / 90 文件；剔除历史扫描产物与 5 个 404 垃圾 .ts 后 66 文件）",
+      "target": "components/workflow-pipeline/",
+      "desc": "A 线/B 线 workflow 管线：mcp_server.py 注册 25 个 workflow_* MCP 工具（fs.exe=fscan / spray.exe / ehole.exe / finger.json / dirv2.txt / ~56 个 Python 脚本）。pdstz 已做跨平台适配（python 归一为当前解释器、后台启动/进程探测按平台分派、desjs 目录去盘符），构建到 resources/workflow/A线-workflow-pipeline 并启用 mcp-workflow",
+      "file_count": 66,
+      "key_files": {
+        "A线-workflow-pipeline/mcp_server.py": "0199ae37e9a47eb3de4157818b09fcb045f8184bb15477687d613bdb4bbbc2e4",
+        "A线-workflow-pipeline/fs.exe": "5b7dd1b5077a30cff2b07fa39d51391e3e8ee0c0c924e9b6d366a37d5e610420",
+        "A线-workflow-pipeline/spray.exe": "8e43cf72b24bc3f7c804c0472b661a4e2cd4f4eff540ed0d2aa979ca29532518",
+        "A线-workflow-pipeline/ehole.exe": "7b5817ddc922b552e94c7d9115162be7ec854a5c02bdde5cafc05bbc4b02add6",
+        "A线-workflow-pipeline/finger.json": "e06612ca979accb09e22c41542cf4bd3b7743f46bb22089fd17af14f184d965e",
+        "A线-workflow-pipeline/dirv2.txt": "b902825651d08fce39c6b4e0764120627290be46362f13e219be49aafda46021"
+      }
+    },
+    {
+      "id": "drt-lite-binary",
+      "layer": "L1-C2/L5",
+      "status": "vendored",
+      "source": "7z:resources/drt-runtime/drt-lite.exe（46,198,784 B, v1.7.9）",
+      "target": "vendor/drt-runtime/drt-lite.exe",
+      "desc": "DRT 后端 Go 二进制（原版，构建时复制到 stage 后三项补丁：IsActivated 恒真 / startBeatLoop ret / 内嵌远端地址等长替换为回环 http://localhost:8080/abc；最终 sha256 b3f46d2a488b1e7ad99437defd9d8febffa42224178bb6307645472c654b4231）",
+      "sha256": "d5c1a35ca8babd78e480a427258532d317293a6a69c7917fd6f229a7604c52a9",
+      "bytes": 46198784
+    },
+    {
+      "id": "deshell-binary",
+      "layer": "L1-C2",
+      "status": "vendored",
+      "source": "7z:c2/server_winsvc.exe（34,767,360 B，现有 DesShell 原版）",
+      "target": "vendor/deshell/server_winsvc.exe",
+      "desc": "DesShell C2 服务端二进制（复用现有实现；构建时复制到 c2/）",
+      "sha256": "c7491d52c89a331772308bd7a7e23fc24b65c37855fa974d3149302ef15103d2",
+      "bytes": 34767360
+    },
+    {
+      "id": "vault-assets-encrypted",
+      "layer": "L4-团队技能库(加密)",
+      "status": "excluded",
+      "source": "7z:resources/vault-assets/ + dsh-home/vault-assets/",
+      "target": null,
+      "desc": "不迁入、不随包：pdstz 不需要加密功能；技能只走明文 dsh-home/skills"
+    },
+    {
+      "id": "vault-plugins",
+      "layer": "L4-团队技能库(加密)",
+      "status": "excluded",
+      "source": "dsh-desktop-vault-skills / dsh-desktop-vault-fs / seed-credentials* / dsh-secure preset",
+      "target": null,
+      "desc": "构建时从 stage 移除（strip-vault-stage.mjs），不注册不加载"
+    },
+    {
+      "id": "authorization-seed-server",
+      "layer": "L2-授权",
+      "status": "excluded",
+      "source": "08-authorization/",
+      "target": null,
+      "desc": "授权服务端不再需要：app.asar 直通块无密钥无外联 + drt-lite 补丁"
+    },
+    {
+      "id": "dsh-kernel-build-source",
+      "layer": "L2-内核",
+      "status": "source",
+      "source": "github.com/deepseek-ai/deepseek-harness@dsh-v0.2.1-rc.2 (commit 687f282e8625c6b8d11ff58211a90524be2e4317)",
+      "target": "components/dsh-kernel-source/",
+      "desc": "上游源码快照 + 可复现构建脚本 + 预构建 main.js；build-pdstz.ps1 用它重建 app.asar/lib/main.js",
+      "file_count": 95,
+      "key_files": {
+        "SOURCE-INFO.json": "6901e089e5b5896770ec962cce7ab17cd249bc631454975179b4474610dd17c8",
+        "BUILD.md": "ecb212dc16f7ed2830a4e23e1903743125ed2f35ba6871078081f0bb648de3d2",
+        "deepseek-harness-0.2.1-rc.2.tar.gz": "dec9f36f9b25028ca8de2a7520e16029ad36e8328078fb33b85b1b9b338d5690",
+        "prebuilt/main.js": "6f3d1ddd1106371452c2204be6dfb2e5460a8e8259cdd05cdccb5387b3f9a85a"
+      }
+    },
+    {
+      "id": "dsh-web-frontend-build-source",
+      "layer": "L2-内核",
+      "status": "source",
+      "source": "github.com/deepseek-ai/deepseek-harness@dsh-v0.2.1-rc.2 (apps/web + packages/client/ui-*)",
+      "target": "components/dsh-kernel-source/prebuilt/web-frontend-dist",
+      "desc": "Web 前端 dist 源码构建产物（90 文件，逐文件 SHA256 与 LITE app.asar 内 dist 完全一致）；patch-web-dist.mjs 校验/替换",
+      "file_count": 90,
+      "key_files": {
+        "web-frontend-dist.json": null,
+        "index.html": "3a402b94efa1253d80666438e60ed89d0b5cf1fd07d24a2f59731623e9bd8a49",
+        "assets/index-CN7NIWNw.js": "4bc914bfbb6adbdd63953a29f63835eb7127defd2a973149d64cdab489f1a9a5",
+        "assets/vendor-DcuzkuQH.js": "c14ba1089d78f48b8959a7bc42c9013b4a57aa4122e053d54f74c0a4d1d156a7"
+      }
+    },
+    {
+      "id": "output-pdstz",
+      "layer": "L5-交付/运维",
+      "status": "artifact",
+      "source": "build-pdstz.ps1",
+      "target": "output/pdstz/",
+      "file_count": 25049,
+      "desc": "运行目录产物（无 EXE / 无 SFX / 无便携版）；运行 start-pdstz.bat"
+    }
+  ],
+  "outputs": {
+    "stage": "output/pdstz",
+    "files": {
+      "DesRedTeam.exe": {
+        "bytes": 246301696,
+        "sha256": "df09fd8df7a5c394efcce146bce2a82d8b09d382b6bafdb2c9afb53684f2ffd1"
+      },
+      "resources/app.asar": {
+        "bytes": 182158222,
+        "sha256": "802d46444230415474eab0446d9bd08e5c9189d15f3b11e113f2ae44e6201db8"
+      },
+      "resources/drt-runtime/drt-lite.exe": {
+        "bytes": 46198784,
+        "sha256": "b3f46d2a488b1e7ad99437defd9d8febffa42224178bb6307645472c654b4231"
+      },
+      "resources/drt-runtime/data/conversations.db": {
+        "bytes": 851968,
+        "sha256": "2e84f883939c7874bb418bd91d7965b326a38784a06ec01a33a261fa7d26c808"
+      },
+      "c2/server_winsvc.exe": {
+        "bytes": 34767360,
+        "sha256": "c7491d52c89a331772308bd7a7e23fc24b65c37855fa974d3149302ef15103d2"
+      },
+      "start-pdstz.bat": {
+        "bytes": 3358,
+        "sha256": "5d234ff74d9d4d5078d8199b790419c7cf768381e953f9745e33b5d9be1798fc"
+      },
+      "dsh-home/profiles/desktop/cordis.patch.yml": {
+        "bytes": 32587,
+        "sha256": "733ba3d20bb3444cdf1e13590fd694477f138c6a1c4694f575148befe0d189c3"
+      },
+      "resources/workflow/A线-workflow-pipeline/mcp_server.py": {
+        "bytes": 92038,
+        "sha256": "0199ae37e9a47eb3de4157818b09fcb045f8184bb15477687d613bdb4bbbc2e4"
+      },
+      "resources/workflow/A线-workflow-pipeline/fs.exe": {
+        "bytes": 18679808,
+        "sha256": "5b7dd1b5077a30cff2b07fa39d51391e3e8ee0c0c924e9b6d366a37d5e610420"
+      }
+    },
+    "main_js": {
+      "bytes": 528542,
+      "sha256": "b50c6a13f86142d5797601ad733ec9c5d1410d0f6441fb034e163f2b9bb91e9a",
+      "marker": true
+    },
+    "web_dist": {
+      "path": "dsh/node_modules/@deepseek-ai/dsh-web-frontend/dist",
+      "bytes": 5357686,
+      "fileCount": 90,
+      "distSha256": "eb77f9a86b87ce7963672773c61bb2338ee165e4239738c19bd016e52d09284f",
+      "source_distSha256": "eb77f9a86b87ce7963672773c61bb2338ee165e4239738c19bd016e52d09284f",
+      "matchesSource": true
+    }
+  }
+}
