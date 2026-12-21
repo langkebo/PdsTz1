@@ -71,6 +71,7 @@ const MERGED_EXCLUDE_EXACT = [
   '.git', '.github', 'data', 'dsh-home-seed', 'pgdata', 'dist', '_sfx-build',
   'start-dsh.bat', 'start-pdstz.bat', 'start-direct.bat', 'start-direct.pyw', 'run-hidden.vbs', 'precheck-install.exe', 'precheck-install.ps1',
   'README-WORKSPACE.md', 'MANIFEST.json', 'pdstz.exe~', '4…最多',
+  '.workbuddy', '_portable_backup', 'arc_list.txt', 'screenshots', '截图', 'evidence', 'report', 'traffic', 'dsh-linux/node_modules/.cache',
 ];
 const MERGED_EXCLUDE_RECURSIVE = [
   // 运行态日志/数据（运行中被占用会导致 7z 打包失败，且不该进包）
