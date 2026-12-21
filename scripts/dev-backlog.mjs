@@ -133,28 +133,36 @@ function scanSources() {
     }
   }
 
-  // 2) 最近一条档案里的失败门禁 / 回归
+  // 2) 最近 N 条档案里的失败门禁 / 回归（T2-3：多档案扫描，避免最近一条为空档案时漏掉更早的真实失败）
   const arPath = path.join(rootDir, 'docs', 'dev-archive.jsonl')
   if (fs.existsSync(arPath)) {
-    let last = null
+    const rows = []
     for (const line of fs.readFileSync(arPath, 'utf8').split(/\r?\n/)) {
       if (!line.trim()) continue
       try {
-        const r = JSON.parse(line)
-        if (!last || Number(r.genid) >= Number(last.genid)) last = r
+        rows.push(JSON.parse(line))
       } catch {
         // 忽略损坏行
       }
     }
-    if (last && last.eval && Array.isArray(last.eval.results)) {
-      for (const r of last.eval.results) {
+    // 按 genid 倒序取最近 N 条（默认 3，可用 PDSTZ_BACKLOG_ARCHIVE_SCAN 覆盖）
+    const scanN = Math.max(1, Number(process.env.PDSTZ_BACKLOG_ARCHIVE_SCAN) || 3)
+    rows.sort((a, b) => Number(b.genid) - Number(a.genid))
+    const recent = rows.slice(0, scanN)
+    for (const arc of recent) {
+      if (!arc.eval || !Array.isArray(arc.eval.results)) continue
+      for (const r of arc.eval.results) {
         if (r && r.ok === false) {
-          active.set('archive:gate:' + r.label, {
+          const fp = 'archive:gate:' + r.label
+          const prev = active.get(fp)
+          // 按 fingerprint 去重取最新 ts
+          if (prev && String(prev.ts || '') >= String(arc.ts || '')) continue
+          active.set(fp, {
             source: 'archive',
-            title: '修复 dev-eval 门禁失败项 ' + r.label + '（最近档案 gen' + last.genid + '）',
+            title: '修复 dev-eval 门禁失败项 ' + r.label + '（档案 gen' + arc.genid + '）',
             detail: String(r.detail || '').slice(0, 500),
             severity: 'P1',
-            ts: String(last.ts || ''),
+            ts: String(arc.ts || ''),
           })
         }
       }

@@ -5,12 +5,14 @@
 # 或使用虚拟环境：python3 -m venv .venv && .venv/bin/pip install -r requirements-linux.txt
 
 # MCP 服务端（pentrack / vshell_mcp / workflow-pipeline / platform_vuln）
-mcp>=1.0.0
-httpx>=0.27.0
-requests>=2.31.0
-urllib3>=2.0.0
+# 依赖加上界：mcp 2.x 曾把 FastMCP 改名为 MCPServer 导致导入全挂（已打 _mcp_cls shim），
+# 升级到下一个大版本前须跑 MCP tools/list 冒烟（见 docs/优化方案-2026-12-21-自审与改进.md B4/T2-4）。
+mcp>=1.0.0,<3
+httpx>=0.27.0,<1
+requests>=2.31.0,<3
+urllib3>=2.0.0,<3
 
 # 报告生成（信息安全收集/供应链报告技能）
-openpyxl>=3.1.0
-et-xmlfile>=2.0.0
-pandas>=2.0.0
+openpyxl>=3.1.0,<4
+et-xmlfile>=2.0.0,<3
+pandas>=2.0.0,<3

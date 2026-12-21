@@ -61,8 +61,11 @@ const checks = []
   const seedText = fs.existsSync(seedFile) ? fs.readFileSync(seedFile, 'utf8') : ''
   const hits = []
 
-  // 1) Go 源码里工具实现名为大写字符串字面量（"list_assets" 等），跨文件收集
+  // 1) 工具实现存在性：只认「工具注册处」而不是任意字符串字面量（T2-2 强化）
+  //    - agent/ 下 readTool("x" / writeTool("x" 注册即视为实现
+  //    - server/ 下 wrTool("x" 或 platformToolKeys 列表中的 "x" 视作平台工具实现
   const toolImpl = new Set()
+  const toolRegRe = /\b(?:readTool|writeTool|wrTool)\(\s*"([a-z][a-z0-9_]{2,})"/g
   const scanDirs = ['agent', 'server', 'db']
   for (const d of scanDirs) {
     const dir = path.join(rootDir, d)
@@ -70,7 +73,12 @@ const checks = []
     for (const f of fs.readdirSync(dir)) {
       if (!f.endsWith('.go') || f.endsWith('_test.go')) continue
       const t = fs.readFileSync(path.join(dir, f), 'utf8')
-      for (const m of t.matchAll(/"([a-z][a-z0-9_]{2,})"/g)) toolImpl.add(m[1])
+      for (const m of t.matchAll(toolRegRe)) toolImpl.add(m[1])
+      // 平台工具键列表（platformToolKeys = []string{ "update_skill_file", ... }）
+      const block = t.match(/platformToolKeys\s*=\s*\[\]string\{([\s\S]*?)\}/)
+      if (block) {
+        for (const m of block[1].matchAll(/"([a-z][a-z0-9_]{2,})"/g)) toolImpl.add(m[1])
+      }
     }
   }
   for (const need of ['list_assets', 'insert_assets', 'coverage_mark', 'update_skill_file']) {
@@ -122,6 +130,33 @@ const checks = []
   const testFile = path.join(rootDir, 'db', 'team_bots_dev_seed_test.go')
   if (!fs.existsSync(testFile) || !fs.readFileSync(testFile, 'utf8').includes('func TestTeamDevBotSeedsShape')) {
     bad.push('缺少关键测试 TestTeamDevBotSeedsShape')
+  }
+  // T2-1 条件附加校验：按本次改动路径触发 Python/Node 语法检查（不新增 result 标签，避免扰动 eval-integrity 的 expected 集合）
+  {
+    const git = spawnSync('git', ['-C', rootDir, 'status', '--porcelain'], { encoding: 'utf8', timeout: 30000 })
+    const changed = []
+    if (git.status === 0) {
+      for (const line of (git.stdout || '').split(/\r?\n/)) {
+        if (!line.trim()) continue
+        let f = line.slice(3).trim()
+        if (f.includes(' -> ')) f = f.split(' -> ').pop()
+        changed.push(f.replace(/^"|"$/g, ''))
+      }
+    }
+    const pyTargets = changed.filter((f) => f.endsWith('.py') && !f.includes('__pycache__'))
+    for (const f of pyTargets.slice(0, 40)) {
+      const p = path.join(rootDir, f)
+      if (!fs.existsSync(p)) continue
+      const r = spawnSync('python3', ['-m', 'py_compile', p], { encoding: 'utf8', timeout: 60000 })
+      if (r.status !== 0) bad.push('py_compile 失败: ' + f + ' — ' + ((r.stderr || r.stdout || '').trim().slice(0, 160)))
+    }
+    const nodeTargets = changed.filter((f) => f.startsWith('scripts/') && f.endsWith('.mjs'))
+    for (const f of nodeTargets.slice(0, 40)) {
+      const p = path.join(rootDir, f)
+      if (!fs.existsSync(p)) continue
+      const r = spawnSync(process.execPath, ['--check', p], { encoding: 'utf8', timeout: 60000 })
+      if (r.status !== 0) bad.push('node --check 失败: ' + f + ' — ' + ((r.stderr || r.stdout || '').trim().slice(0, 160)))
+    }
   }
   checks.push({ label: 'b2-scripts-syntax', ok: bad.length === 0, detail: bad.join('; ') })
 }

@@ -141,14 +141,17 @@ verify-*.log
 
 # 源码改动前的本地备份（如 server/*.go.bak-<日期时间>）
 *.bak-*
+# 编辑器/构建临时备份后缀（如 pdstz.exe~）
+*~
 
 # ===== 二进制文档（.docx 不便于 diff，暂不入库；如需入库请显式 git add -f）=====
 *.docx
 *.docx.bak
 *.docx.bak-*
 
-# 审计流水（运行时生成，不入库）
+# 运行时档案（不入库）
+# 注：docs/dev-loop-patches/ 已入库（体积小，档案 dev-archive.jsonl 引用其 patch sha256，
+#     换机后可校验；见 docs/优化方案-2026-12-21-自审与改进.md T2-5）。PR 草稿/审计流水/backlog 仍忽略。
 /docs/dev-approval-audit.jsonl
-/docs/dev-loop-patches/
 /docs/dev-loop-pr/
 /docs/dev-backlog.json

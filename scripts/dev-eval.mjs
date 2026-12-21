@@ -23,6 +23,7 @@
  */
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -35,8 +36,11 @@ if (ri >= 0 && args[ri + 1]) rootDir = path.resolve(args[ri + 1])
 
 function resolveGo() {
   if (process.env.PDSTZ_GO) return process.env.PDSTZ_GO
-  if (process.platform === 'win32') return 'C:/Users/tzd/sdk/go/bin/go.exe'
-  for (const p of ['/usr/local/go/bin/go', '/usr/bin/go']) {
+  // 跨平台探测：Windows 候选路径先查存在再用，最后回退到 PATH（resolveGo 可移植，见自审 T0-1）
+  const candidates = process.platform === 'win32'
+    ? ['C:/Users/tzd/sdk/go/bin/go.exe', 'C:/Go/bin/go.exe', 'C:/Program Files/Go/bin/go.exe', 'C:/sdk/go/bin/go.exe']
+    : ['/usr/local/go/bin/go', '/usr/bin/go']
+  for (const p of candidates) {
     if (fs.existsSync(p)) return p
   }
   return 'go'
@@ -110,7 +114,12 @@ if (fs.existsSync(lockScript)) {
 }
 
 results.push(run('go-vet', GO, ['vet', './config/', './server/', './cmd/pdstz']))
-results.push(run('go-build', GO, ['build', '-tags', 'embedui', '-o', 'pdstz.exe', './cmd/pdstz'], { timeout: 300000 }))
+// T0-2: go-build 输出到临时目录，避免覆盖运行中根 pdstz.exe（--keep-out 保留产物便于排查）
+const buildOut = path.join(os.tmpdir(), `pdstz-deveval-build-${process.pid}${process.platform === 'win32' ? '.exe' : ''}`)
+results.push(run('go-build', GO, ['build', '-tags', 'embedui', '-o', buildOut, './cmd/pdstz'], { timeout: 300000 }))
+if (!args.includes('--keep-out')) {
+  try { fs.unlinkSync(buildOut) } catch {}
+}
 results.push(
   run('go-test', GO, [
     'test', './server/', './db/',
@@ -171,6 +180,7 @@ const effectiveGate = requiredOk && score >= (typeof thresholds.score === 'numbe
 const summary = {
   ts: new Date().toISOString(),
   root: rootDir,
+  go: GO,
   score,
   passed,
   total,
