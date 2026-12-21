@@ -69,7 +69,7 @@ const CONFIG = path.join(WORK, 'sfx-config.txt');
 const MERGED_EXCLUDE_EXACT = [
   'web', 'components', 'assets-vendor', 'reference', 'docs', 'scripts', 'tools', 'node_modules',
   '.git', '.github', 'data', 'dsh-home-seed', 'pgdata', 'dist', '_sfx-build',
-  'start-dsh.bat', 'start-pdstz.bat', 'run-hidden.vbs', 'precheck-install.exe', 'precheck-install.ps1',
+  'start-dsh.bat', 'start-pdstz.bat', 'start-direct.bat', 'start-direct.pyw', 'run-hidden.vbs', 'precheck-install.exe', 'precheck-install.ps1',
   'README-WORKSPACE.md', 'MANIFEST.json', 'pdstz.exe~', '4…最多',
 ];
 const MERGED_EXCLUDE_RECURSIVE = [
