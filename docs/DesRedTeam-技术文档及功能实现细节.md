@@ -1,10 +1,10 @@
 # DesRedTeam 技术文档与功能实现细节
 
-> 文档版本：v1.3（2026-12-15）— v1.2 基线 + 远端授权服务器/心跳全链路清除与二次构建（16.6–16.11）
-> v1.1（2026-12-05）— 依据实拍界面截图重写第 6 章
-> 对应安装：`C:\Penetration\AiTools\DesBot`；重构产物：`src/REBUILD/_package/DesRedTeam-REBUILD.exe`
-> 基线：Electron 壳 `0.2.1-rc.2` · `app.asar` 173.8 MB / 18,207 files · DS-Bot `0.3.1`
-> 取证方式：全部结论来自本机磁盘实读（目录清点、`cordis.patch.yml`、插件源码、`state.json`、运行日志），非产品宣传口径
+> 文档版本：v1.3（2026-12-15）— v1.2 基线 + 远端授权服务器/心跳全链路清除与二次构建（16.6–16.11）  
+> v1.1（2026-12-05）— 依据实拍界面截图重写第 6 章  
+> 对应安装：`C:\Penetration\AiTools\DesBot`；重构产物：`src/REBUILD/_package/DesRedTeam-REBUILD.exe`  
+> 基线：Electron 壳 `0.2.1-rc.2` · `app.asar` 173.8 MB / 18,207 files · DS-Bot `0.3.1`  
+> 取证方式：全部结论来自本机磁盘实读（目录清点、`cordis.patch.yml`、插件源码、`state.json`、运行日志），非产品宣传口径  
 > 读者：交付方、二开人员、驻场工程师
 
 ---
@@ -33,20 +33,20 @@
 
 ## 0. 一页速览
 
-| 维度 | 事实 |
-|---|---|
-| 可执行体 | `DesRedTeam.exe` 234.9 MB（Electron 壳）+ `Desbot.exe` 8 KB（GUI 启动器） |
-| 界面 | **DRT 单页应用**（`drt-lite.exe`，:8080，16 个页面）+ 内嵌 **DSH 对话**（:43110，iframe） |
-| 内核 | DeepSeek Harness（`resources\app.asar`，18,207 个文件） |
-| 扩展模型 | Cordis 插件，唯一注册表 `dsh-home\profiles\desktop\cordis.patch.yml`（620 行） |
-| 插件数量 | profile 内 21 个业务插件 + 2 个 `@desredteam` 包 |
-| 工具面 | 14 个内建工具族 + 6 个 MCP server（pentrack / platform-vuln / workflow-pipeline / desshell-c2 / chrome / ida） |
-| 技能库 | 原版基线 `dsh-home\skills\` 12 个明文 SKILL（chrome-hack 72 KB、api-attack-playbooks 94 KB 为两大主力）；REBUILD 完整版另有 vault 解密 79 个技能 + 明文副本（见 16.6） |
-| 团队 | 7 Bot / 1 群「渗透测试」/ 3 个 Main Bot，`state.json` 89.5 KB |
-| 数据 | `dsh-home` 354 MB / 10,940 files；`app.asar` 173.8 MB |
-| 外部服务 | DRT 平台 `:8080`、DesShell C2 面板 `:8095`、代理引擎 `:19991` |
-| 二开循环 | 改文本 → 投放 → 刷新，实测 47 ms，不改 asar、不重打包 |
-| 重构交付 | `src/REBUILD/_package/DesRedTeam-REBUILD.exe`（456,084,038 B 自解压）；授权/心跳/远端地址已剥离直通（16.6、16.11） |
+| 维度   | 事实                                                                                                                                    |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| 可执行体 | `DesRedTeam.exe` 234.9 MB（Electron 壳）+ `Desbot.exe` 8 KB（GUI 启动器）                                                                     |
+| 界面   | **DRT 单页应用**（`drt-lite.exe`，:8080，16 个页面）+ 内嵌 **DSH 对话**（:43110，iframe）                                                               |
+| 内核   | DeepSeek Harness（`resources\app.asar`，18,207 个文件）                                                                                     |
+| 扩展模型 | Cordis 插件，唯一注册表 `dsh-home\profiles\desktop\cordis.patch.yml`（620 行）                                                                   |
+| 插件数量 | profile 内 21 个业务插件 + 2 个 `@desredteam` 包                                                                                              |
+| 工具面  | 14 个内建工具族 + 6 个 MCP server（pentrack / platform-vuln / workflow-pipeline / desshell-c2 / chrome / ida）                                 |
+| 技能库  | 原版基线 `dsh-home\skills\` 12 个明文 SKILL（chrome-hack 72 KB、api-attack-playbooks 94 KB 为两大主力）；REBUILD 完整版另有 vault 解密 79 个技能 + 明文副本（见 16.6） |
+| 团队   | 7 Bot / 1 群「渗透测试」/ 3 个 Main Bot，`state.json` 89.5 KB                                                                                  |
+| 数据   | `dsh-home` 354 MB / 10,940 files；`app.asar` 173.8 MB                                                                                  |
+| 外部服务 | DRT 平台 `:8080`、DesShell C2 面板 `:8095`、代理引擎 `:19991`                                                                                   |
+| 二开循环 | 改文本 → 投放 → 刷新，实测 47 ms，不改 asar、不重打包                                                                                                   |
+| 重构交付 | `src/REBUILD/_package/DesRedTeam-REBUILD.exe`（456,084,038 B 自解压）；授权/心跳/远端地址已剥离直通（16.6、16.11）                                          |
 
 ---
 
@@ -64,17 +64,18 @@
 
 ### 1.2 与常见"AI 渗透工具"的差别
 
-| 维度 | 常见做法 | 本系统做法 |
-|---|---|---|
-| 工具接入 | 自己写插件、自己解析输出 | MCP 协议统一接入，输出即结构化 |
-| 发现方式 | 静态扫描 + 字典 | **浏览器为主战场**：CDP 读 V8 内存里的 JS，提取运行时 API |
-| 结果沉淀 | 聊天记录里翻 | pentrack 图谱 + 平台漏洞库 + 台账三处落库 |
-| 可证明性 | "我测过了" | 证据文件 + sha256 绑定 + 覆盖率分母/分子 |
-| 长任务 | 阻塞等待 | 后台 job + 非阻塞硬闸 + 子 agent 异步回注 |
+| 维度   | 常见做法         | 本系统做法                                  |
+| ---- | ------------ | -------------------------------------- |
+| 工具接入 | 自己写插件、自己解析输出 | MCP 协议统一接入，输出即结构化                      |
+| 发现方式 | 静态扫描 + 字典    | **浏览器为主战场**：CDP 读 V8 内存里的 JS，提取运行时 API |
+| 结果沉淀 | 聊天记录里翻       | pentrack 图谱 + 平台漏洞库 + 台账三处落库           |
+| 可证明性 | "我测过了"       | 证据文件 + sha256 绑定 + 覆盖率分母/分子            |
+| 长任务  | 阻塞等待         | 后台 job + 非阻塞硬闸 + 子 agent 异步回注          |
 
 ### 1.3 明确不做的事
 
-- 不做免杀、不做持久化后门、不做横向驻留（C2 有文件与隧道能力，但流程纪律与审计 Agent 会拒绝越界动作）；
+- **不做免杀、不做持久化后门、不做横向驻留**（C2 有文件与隧道能力，但流程纪律与审计 Agent 会拒绝越界动作）；
+- 补充（2026-12-21）：免杀能力以 **packer skill**（`skills/packer`）作为"显式授权能力库"存在，**默认对所有 agent 不可见**，需在「系统 → Skill」页人工勾选；仅限授权渗透/靶场/自有 C2 研究，不做持久化驻留、不做无授权分发；不进入 `dsh-home-seed` 出厂预设与其他默认交付面；
 - 不替代人工授权判断——授权范围写在任务书与 Bot 人格里，系统只执行；
 - 不保证"扫全"——覆盖率的分子来自实际标记，不标记就是未测。
 
@@ -114,25 +115,25 @@
 
 **关键架构判断：二开主战场在 L3（插件层），不在 L1 的 asar。**
 
-| 层 | 载体 | 改动循环 | 要重打包吗 |
-|---|---|---|---|
-| L3 插件层 | `dsh-home\profiles\desktop\node_modules\<pkg>` | 改文本 → 投放 → 刷新（47 ms） | 不要 |
-| DRT 前端 | `resources\drt-runtime\web\` | 改 → 覆盖 → 刷新 | 不要 |
-| L2 内核 | `resources\app.asar` | 改 → 构建 → 换 asar | 要（当前用不上） |
+| 层      | 载体                                             | 改动循环                 | 要重打包吗    |
+| ------ | ---------------------------------------------- | -------------------- | -------- |
+| L3 插件层 | `dsh-home\profiles\desktop\node_modules\<pkg>` | 改文本 → 投放 → 刷新（47 ms） | 不要       |
+| DRT 前端 | `resources\drt-runtime\web\`                   | 改 → 覆盖 → 刷新          | 不要       |
+| L2 内核  | `resources\app.asar`                           | 改 → 构建 → 换 asar      | 要（当前用不上） |
 
 ### 2.2 进程与端口拓扑
 
-| 端口 | 进程 | 用途 | 鉴权 |
-|---|---|---|---|
-| 43110 | `DesRedTeam.exe`（Electron 主进程内的 DSH） | DSH Web（被"DeepSeek 对话"页 iframe 嵌入） | 启动时一次性 token（URL 携带） |
-| 8080 | `resources\drt-runtime\drt-lite.exe` | **DRT 单页应用（主界面）+ API** | admin / admin123（本机演示口令） |
-| 8095 | `c2\server_winsvc.exe` | DesShell C2 面板 | admin / Wsn!7Qm2Rt9Lx4 |
-| 8084 | 同上 | Agent 主连接口（AES-GCM） | Vkey `kv7Qs2Lm9v` |
-| 8086 / 8087 | 同上 | 自动监听（TCP / WS） | 同上 |
-| 8089 | 同上 | `listeners.json` 中的公网监听 | 同上 |
-| 19991 | `pool-engine.py`（按需启动） | 代理池引擎（同口三协议） | 仅绑 127.0.0.1 |
-| 9222 | Chrome/Edge（外部） | CDP，供 `mcp__chrome__*` | `--remote-allow-origins=*` |
-| 13337 | IDA Pro 插件 | `mcp__ida__*` | 本机回环 |
+| 端口          | 进程                                   | 用途                                 | 鉴权                         |
+| ----------- | ------------------------------------ | ---------------------------------- | -------------------------- |
+| 43110       | `DesRedTeam.exe`（Electron 主进程内的 DSH） | DSH Web（被"DeepSeek 对话"页 iframe 嵌入） | 启动时一次性 token（URL 携带）       |
+| 8080        | `resources\drt-runtime\drt-lite.exe` | **DRT 单页应用（主界面）+ API**             | admin / admin123（本机演示口令）   |
+| 8095        | `c2\server_winsvc.exe`               | DesShell C2 面板                     | admin / Wsn!7Qm2Rt9Lx4     |
+| 8084        | 同上                                   | Agent 主连接口（AES-GCM）                | Vkey `kv7Qs2Lm9v`          |
+| 8086 / 8087 | 同上                                   | 自动监听（TCP / WS）                     | 同上                         |
+| 8089        | 同上                                   | `listeners.json` 中的公网监听            | 同上                         |
+| 19991       | `pool-engine.py`（按需启动）               | 代理池引擎（同口三协议）                       | 仅绑 127.0.0.1               |
+| 9222        | Chrome/Edge（外部）                      | CDP，供 `mcp__chrome__*`             | `--remote-allow-origins=*` |
+| 13337       | IDA Pro 插件                           | `mcp__ida__*`                      | 本机回环                       |
 
 ### 2.3 一次请求的完整链路（示例：让 agent 扫一个目标）
 
@@ -155,11 +156,11 @@
 
 ### 3.1 三条启动路径
 
-| 方式 | 入口 | 适用 | 行为 |
-|---|---|---|---|
-| 面板 | Maye `A: AI工具 → DesRedTeam (DesBot)` | 日常 | 调 `Desbot.exe`，无控制台窗口 |
-| 直接 | `Desbot.exe` 双击 | 建桌面快捷方式 | 同上 |
-| 调试 | `start-dsh.bat` | 排障 | 先 `Desbot.exe --check`，读 `desbot-check.txt`，`READY` 才拉起 |
+| 方式 | 入口                                   | 适用      | 行为                                                      |
+| -- | ------------------------------------ | ------- | ------------------------------------------------------- |
+| 面板 | Maye `A: AI工具 → DesRedTeam (DesBot)` | 日常      | 调 `Desbot.exe`，无控制台窗口                                   |
+| 直接 | `Desbot.exe` 双击                      | 建桌面快捷方式 | 同上                                                      |
+| 调试 | `start-dsh.bat`                      | 排障      | 先 `Desbot.exe --check`，读 `desbot-check.txt`，`READY` 才拉起 |
 
 **禁止直接双击 `DesRedTeam.exe`**：它不带 `DSH_HOME`，会写默认位置造成数据分叉；若全局设了 `ELECTRON_RUN_AS_NODE`，会当纯 Node 静默退出。
 
@@ -187,31 +188,31 @@ result  : READY
 
 `desbot-doctor-report.txt`（19 项全 PASS，摘要）：
 
-| 检查项 | 结果 |
-|---|---|
-| `DesRedTeam.exe` / `Desbot.exe` / `app.asar` | 234.9 MB / 8 KB / 173.8 MB |
-| node 运行时 | `runtime\primary-runtime\dependencies\node\bin\node.exe` 89.2 MB |
-| `cordis.patch.yml` | 33.2 KB |
-| `bot\state.json` | 89.5 KB → **7 bot / 1 room / 3 mainBotIds** |
-| `dsh-home-seed` | 首启模板存在 |
-| `.credentials.yaml` | 0.22 KB / 1 key 行（内容不打印） |
-| `DSH_HOME` 环境变量 | 未持久化（好——由启动器运行时注入） |
-| 运行实例 | none |
-| 日志错误 | none |
-| `dsh-home` 体积 | 354 MB / 10,940 files |
+| 检查项                                          | 结果                                                               |
+| -------------------------------------------- | ---------------------------------------------------------------- |
+| `DesRedTeam.exe` / `Desbot.exe` / `app.asar` | 234.9 MB / 8 KB / 173.8 MB                                       |
+| node 运行时                                     | `runtime\primary-runtime\dependencies\node\bin\node.exe` 89.2 MB |
+| `cordis.patch.yml`                           | 33.2 KB                                                          |
+| `bot\state.json`                             | 89.5 KB → **7 bot / 1 room / 3 mainBotIds**                      |
+| `dsh-home-seed`                              | 首启模板存在                                                           |
+| `.credentials.yaml`                          | 0.22 KB / 1 key 行（内容不打印）                                         |
+| `DSH_HOME` 环境变量                              | 未持久化（好——由启动器运行时注入）                                               |
+| 运行实例                                         | none                                                             |
+| 日志错误                                         | none                                                             |
+| `dsh-home` 体积                                | 354 MB / 10,940 files                                            |
 
 ### 3.4 运行时环境变量（agent 可见）
 
-| 变量 | 值 | 作用 |
-|---|---|---|
-| `DSH_HOME` | `...\DesBot\dsh-home` | 数据根，一切相对路径的锚 |
-| `DSH_PROFILE` | `desktop` | 当前 profile 名 |
-| `DSH_PROFILE_DIR` | `...\dsh-home\profiles\desktop` | 插件与注册表所在 |
-| `DSH_SESSION_ID` | `session-...` | 当前会话 |
-| `DSH_SHELL` | `1` | 标记运行在 DSH shell 内 |
-| `DSH_WEB_URL` | `http://127.0.0.1:43110` | GUI 地址 |
-| `DSH_PYTHON` / `DSH_PENTRACK_DIR` / `DSH_PENTRACK_DB` | 由宿主注入 | MCP server 启动参数 |
-| `DEEPSEEK_API_KEY` | `.credentials.yaml` 注入 | 模型鉴权 |
+| 变量                                                    | 值                               | 作用                |
+| ----------------------------------------------------- | ------------------------------- | ----------------- |
+| `DSH_HOME`                                            | `...\DesBot\dsh-home`           | 数据根，一切相对路径的锚      |
+| `DSH_PROFILE`                                         | `desktop`                       | 当前 profile 名      |
+| `DSH_PROFILE_DIR`                                     | `...\dsh-home\profiles\desktop` | 插件与注册表所在          |
+| `DSH_SESSION_ID`                                      | `session-...`                   | 当前会话              |
+| `DSH_SHELL`                                           | `1`                             | 标记运行在 DSH shell 内 |
+| `DSH_WEB_URL`                                         | `http://127.0.0.1:43110`        | GUI 地址            |
+| `DSH_PYTHON` / `DSH_PENTRACK_DIR` / `DSH_PENTRACK_DB` | 由宿主注入                           | MCP server 启动参数   |
+| `DEEPSEEK_API_KEY`                                    | `.credentials.yaml` 注入          | 模型鉴权              |
 
 ---
 
@@ -223,125 +224,126 @@ result  : READY
 
 **可执行与启动**
 
-| 文件 | 大小 | 作用 |
-|---|---|---|
-| `DesRedTeam.exe` | 234.9 MB | Electron 主程序。加载 `resources\app.asar`，创建窗口，承载 DSH Web 服务 |
-| `Desbot.exe` | 8 KB | GUI 启动器（无控制台）。钉 `DSH_HOME`、清 `ELECTRON_RUN_AS_NODE`、修会话、跑 console fix，然后 spawn `DesRedTeam.exe`；`--check` 模式只做预检 |
-| `start-dsh.bat` | 1.6 KB | 调试外壳：`Desbot.exe --check` → 打印 `desbot-check.txt` → 校验 `result  : READY` → `start Desbot.exe` |
-| `start-drt-services.bat` | 1.2 KB | 一键起 C2(`:8095`) + DRT(`:8080`)，6 秒后自检 8080/8095/8084/8086/8087 端口 |
-| `precheck-install.exe` / `.ps1` | 37 KB / 13 KB | 安装前环境检查（VC 运行库、路径、端口占用等） |
-| `desbot-check.txt` | 150 B | 启动器预检结果（最近一次 READY） |
-| `desbot-doctor-report.txt` | 1.5 KB | 体检报告，可整段贴给别人 |
+| 文件                              | 大小            | 作用                                                                                                               |
+| ------------------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `DesRedTeam.exe`                | 234.9 MB      | Electron 主程序。加载 `resources\app.asar`，创建窗口，承载 DSH Web 服务                                                          |
+| `Desbot.exe`                    | 8 KB          | GUI 启动器（无控制台）。钉 `DSH_HOME`、清 `ELECTRON_RUN_AS_NODE`、修会话、跑 console fix，然后 spawn `DesRedTeam.exe`；`--check` 模式只做预检 |
+| `start-dsh.bat`                 | 1.6 KB        | 调试外壳：`Desbot.exe --check` → 打印 `desbot-check.txt` → 校验 `result  : READY` → `start Desbot.exe`                    |
+| `start-drt-services.bat`        | 1.2 KB        | 一键起 C2(`:8095`) + DRT(`:8080`)，6 秒后自检 8080/8095/8084/8086/8087 端口                                                |
+| `precheck-install.exe` / `.ps1` | 37 KB / 13 KB | 安装前环境检查（VC 运行库、路径、端口占用等）                                                                                         |
+| `desbot-check.txt`              | 150 B         | 启动器预检结果（最近一次 READY）                                                                                              |
+| `desbot-doctor-report.txt`      | 1.5 KB        | 体检报告，可整段贴给别人                                                                                                     |
 
 **Electron/Chromium 运行时（不可删）**
 
-| 文件 | 作用 |
-|---|---|
-| `chrome_100_percent.pak` / `chrome_200_percent.pak` | Chromium 界面资源包（1x/2x 缩放） |
-| `resources.pak` | Chromium 内置资源 |
-| `icudtl.dat` | ICU 国际化数据（日期/语言/排序） |
-| `snapshot_blob.bin` / `v8_context_snapshot.bin` | V8 启动快照，加速冷启动 |
-| `d3dcompiler_47.dll` / `dxcompiler.dll` / `dxil.dll` | DirectX 着色器编译（GPU 合成/视频） |
-| `ffmpeg.dll` | 媒体解码（Electron 内置） |
-| `vk_swiftshader.dll` + `.json` / `vulkan-1.dll` | 无 GPU 时的软件 Vulkan 兜底渲染 |
-| `locales\*.pak` | 57 种语言包（zh-CN / zh-TW / en-US…） |
-| `LICENSE.electron.txt` / `LICENSES.chromium.html` | 开源许可 |
-| `version` | `44.7.0`（Electron/Chromium 版本线） |
+| 文件                                                   | 作用                              |
+| ---------------------------------------------------- | ------------------------------- |
+| `chrome_100_percent.pak` / `chrome_200_percent.pak`  | Chromium 界面资源包（1x/2x 缩放）        |
+| `resources.pak`                                      | Chromium 内置资源                   |
+| `icudtl.dat`                                         | ICU 国际化数据（日期/语言/排序）             |
+| `snapshot_blob.bin` / `v8_context_snapshot.bin`      | V8 启动快照，加速冷启动                   |
+| `d3dcompiler_47.dll` / `dxcompiler.dll` / `dxil.dll` | DirectX 着色器编译（GPU 合成/视频）        |
+| `ffmpeg.dll`                                         | 媒体解码（Electron 内置）               |
+| `vk_swiftshader.dll` + `.json` / `vulkan-1.dll`      | 无 GPU 时的软件 Vulkan 兜底渲染          |
+| `locales\*.pak`                                      | 57 种语言包（zh-CN / zh-TW / en-US…） |
+| `LICENSE.electron.txt` / `LICENSES.chromium.html`    | 开源许可                            |
+| `version`                                            | `44.7.0`（Electron/Chromium 版本线） |
 
 **版本与说明**
 
-| 文件 | 内容要点 |
-|---|---|
-| `VERSION-DSBOT.txt` | 精简交付版：基线 DRT-DSH 0.2.1-rc.2；含 DSH+DS-Bot+团队预置；不含 DRT/C2/workflow |
-| `VERSION-LITE.txt` | 同上中文版（编码为 GBK，直接读会乱码） |
-| `README-INSTALL.txt` | 启动方式与面板位置 |
-| `README-CLEAN.md` | **事实上的插件清单**：11 个已装插件职责表 + 剔除项与原因 + 体积结构 |
-| `README-LITE.md` | 精简版与完整版差异表 |
-| `TROUBLESHOOTING.md` | 启动/运维手册：三种启动、四步启动链、6 类故障对照、备份还原、体积结构 |
+| 文件                   | 内容要点                                                             |
+| -------------------- | ---------------------------------------------------------------- |
+| `VERSION-DSBOT.txt`  | 精简交付版：基线 DRT-DSH 0.2.1-rc.2；含 DSH+DS-Bot+团队预置；不含 DRT/C2/workflow |
+| `VERSION-LITE.txt`   | 同上中文版（编码为 GBK，直接读会乱码）                                            |
+| `README-INSTALL.txt` | 启动方式与面板位置                                                        |
+| `README-CLEAN.md`    | **事实上的插件清单**：11 个已装插件职责表 + 剔除项与原因 + 体积结构                         |
+| `README-LITE.md`     | 精简版与完整版差异表                                                       |
+| `TROUBLESHOOTING.md` | 启动/运维手册：三种启动、四步启动链、6 类故障对照、备份还原、体积结构                             |
 
 **目录**
 
 `09-docs`（交付文档）、`backups`（dsh-home 快照）、`c2`（DesShell C2 服务端）、`dsh-home`（用户数据）、`dsh-home-seed`（首启模板）、`locales`、`resources`（应用资源）、`tools`（修复与体检脚本）。
 
+
 ### 4.2 `resources\`（11 目录 + 23 文件）
 
-| 项 | 体积/数量 | 作用 |
-|---|---|---|
-| `app.asar` | 173.8 MB / 18,207 files | **DSH 内核本体**。头部结构：`dsh/`(3) + `node_modules/`(20) + `lib/`(7) + `renderer/`(12) |
-| `app.asar.unpacked` | — | asar 中原生模块（.node/.exe）的解包目录 |
-| `runtime\` | 256 MB | 内置运行时：`bin\node(.cmd)`、`cli\command-manager.js`(23 KB)、`primary-runtime\dependencies\node\bin\node.exe`(89 MB)、`office-skills\`、`versions.json` |
-| `drt-runtime\` | 64.5 MB | DRT 平台 Go 服务 `drt-lite.exe`(46 MB) + `config.yaml`(465 行) + `agents\` + `plungs\` + `data\`；**`web\` 即主界面前端**：`templates\index.html`(613 KB，16 页内联) + `static\js`(60+ 模块，chat.js 489 KB) + `static\css`(style.css 1.1 MB) + `static\data`(world-dots 9 万行、ip2region.db 8.7 MB) + `i18n`(中英) + `vendor`(cytoscape/elk/xterm/exceljs/xlsx) |
-| `workflow\A线-workflow-pipeline\` | 39.4 MB | **渗透管线工具集**：`fs.exe`(18.7 MB, fscan)、`spray.exe`(6.1 MB)、`ehole.exe`(11.5 MB)、`finger.json`(4.5 MB)、约 40 个 Python 脚本、`mcp_server.py`(88 KB)、`results\` |
-| `pentrack\` | — | **知识库/图谱服务**：`mcp_server.py`(67 KB)、`pentrack.py`(23 KB)、`platform_vuln_mcp.py`(9 KB)、`core\{db,services,report,canvas_bridge,desredteam_sync}.py`、`scripts\`(16 个)、`templates\攻击全景报告_模板.html` |
-| `desshell\vshell_mcp\` | 44 KB | C2 MCP 适配层 `server.py`(44 KB)，把 vshell HTTP API 翻译成 25 个 MCP 工具 |
-| `bundled-plugins\ds-bot\` | — | DS-Bot 插件源码 + 依赖（`src\host` 40+ 模块、`src\office`、`node_modules`） |
-| `agent-presets\dsh-secure\` | 82 KB | 会话级预设：`agent.cordis.yml`（工具组合）+ `preset.yml` |
-| `agent-tools\` | 3 个脚本 | `bg_launch.py`(后台任务启动器)、`bg_poll.py`(30s 异步轮询)、`port_probe.py`(TCP 端口探测) |
-| `work-memory-template\user-preferences.md` | 1.7 KB | 记忆库初始模板 |
-| `python\` | — | 便携 Python 运行时（MCP server 用） |
-| `default_app.asar` | 111 KB | Electron 默认应用（壳回退时用） |
+| 项                                          | 体积/数量                   | 作用                                                                                                                                                                                                                                                                                                                                       |
+| ------------------------------------------ | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app.asar`                                 | 173.8 MB / 18,207 files | **DSH 内核本体**。头部结构：`dsh/`(3) + `node_modules/`(20) + `lib/`(7) + `renderer/`(12)                                                                                                                                                                                                                                                          |
+| `app.asar.unpacked`                        | —                       | asar 中原生模块（.node/.exe）的解包目录                                                                                                                                                                                                                                                                                                              |
+| `runtime\`                                 | 256 MB                  | 内置运行时：`bin\node(.cmd)`、`cli\command-manager.js`(23 KB)、`primary-runtime\dependencies\node\bin\node.exe`(89 MB)、`office-skills\`、`versions.json`                                                                                                                                                                                          |
+| `drt-runtime\`                             | 64.5 MB                 | DRT 平台 Go 服务 `drt-lite.exe`(46 MB) + `config.yaml`(465 行) + `agents\` + `plungs\` + `data\`；**`web\` 即主界面前端**：`templates\index.html`(613 KB，16 页内联) + `static\js`(60+ 模块，chat.js 489 KB) + `static\css`(style.css 1.1 MB) + `static\data`(world-dots 9 万行、ip2region.db 8.7 MB) + `i18n`(中英) + `vendor`(cytoscape/elk/xterm/exceljs/xlsx) |
+| `workflow\A线-workflow-pipeline\`           | 39.4 MB                 | **渗透管线工具集**：`fs.exe`(18.7 MB, fscan)、`spray.exe`(6.1 MB)、`ehole.exe`(11.5 MB)、`finger.json`(4.5 MB)、约 40 个 Python 脚本、`mcp_server.py`(88 KB)、`results\`                                                                                                                                                                                   |
+| `pentrack\`                                | —                       | **知识库/图谱服务**：`mcp_server.py`(67 KB)、`pentrack.py`(23 KB)、`platform_vuln_mcp.py`(9 KB)、`core\{db,services,report,canvas_bridge,desredteam_sync}.py`、`scripts\`(16 个)、`templates\攻击全景报告_模板.html`                                                                                                                                           |
+| `desshell\vshell_mcp\`                     | 44 KB                   | C2 MCP 适配层 `server.py`(44 KB)，把 vshell HTTP API 翻译成 25 个 MCP 工具                                                                                                                                                                                                                                                                          |
+| `bundled-plugins\ds-bot\`                  | —                       | DS-Bot 插件源码 + 依赖（`src\host` 40+ 模块、`src\office`、`node_modules`）                                                                                                                                                                                                                                                                          |
+| `agent-presets\dsh-secure\`                | 82 KB                   | 会话级预设：`agent.cordis.yml`（工具组合）+ `preset.yml`                                                                                                                                                                                                                                                                                             |
+| `agent-tools\`                             | 3 个脚本                   | `bg_launch.py`(后台任务启动器)、`bg_poll.py`(30s 异步轮询)、`port_probe.py`(TCP 端口探测)                                                                                                                                                                                                                                                                 |
+| `work-memory-template\user-preferences.md` | 1.7 KB                  | 记忆库初始模板                                                                                                                                                                                                                                                                                                                                  |
+| `python\`                                  | —                       | 便携 Python 运行时（MCP server 用）                                                                                                                                                                                                                                                                                                              |
+| `default_app.asar`                         | 111 KB                  | Electron 默认应用（壳回退时用）                                                                                                                                                                                                                                                                                                                     |
 
 `resources\` 散文件（据文件名与加载关系判定）：
 
-| 文件 | 作用 |
-|---|---|
-| `splash.html` | 启动闪屏（品牌图 + 加载动画） |
-| `dsh-loader.gif` / `dsh-loader-dark.gif` | 主题化加载动画 |
-| `brand-logo.jpg` / `brand-bg.jpg` / `icon.ico` / `icon.png` / `tray.ico` | 品牌视觉：侧栏 logo、背景、窗口图标、托盘图标 |
-| `community-wechat-qr.png` | 社区二维码（欢迎页/关于页） |
-| `safe-mode.html` | 安全模式页面：插件全挂时仍能进 GUI 关插件 |
-| `plugin-recovery.html` | 插件故障恢复页：单个插件抛错时的降级入口 |
-| `seed-credentials.html` / `seed-credentials-preload.cjs` | 首启填模型 Key 的引导页与其 preload |
-| `windows-menu.html` | Windows 原生菜单占位 |
-| `webmode-preload.js` | Web 模式 preload（浏览器打开时注入） |
-| `windows-child-process-hide.mjs` / `windows-hidden-console.mjs` | 隐藏子进程控制台窗口（避免黑框闪现） |
-| `harness-node-entry.mjs` | Node 侧入口（把 DSH 当纯 Node 服务跑） |
-| `dsh-desktop.patch.yml` / `-safe.patch.yml` / `-vault.patch.yml` | 内置补丁：桌面壳能力、安全模式、加密技能库 |
+| 文件                                                                       | 作用                          |
+| ------------------------------------------------------------------------ | --------------------------- |
+| `splash.html`                                                            | 启动闪屏（品牌图 + 加载动画）            |
+| `dsh-loader.gif` / `dsh-loader-dark.gif`                                 | 主题化加载动画                     |
+| `brand-logo.jpg` / `brand-bg.jpg` / `icon.ico` / `icon.png` / `tray.ico` | 品牌视觉：侧栏 logo、背景、窗口图标、托盘图标   |
+| `community-wechat-qr.png`                                                | 社区二维码（欢迎页/关于页）              |
+| `safe-mode.html`                                                         | 安全模式页面：插件全挂时仍能进 GUI 关插件     |
+| `plugin-recovery.html`                                                   | 插件故障恢复页：单个插件抛错时的降级入口        |
+| `seed-credentials.html` / `seed-credentials-preload.cjs`                 | 首启填模型 Key 的引导页与其 preload    |
+| `windows-menu.html`                                                      | Windows 原生菜单占位              |
+| `webmode-preload.js`                                                     | Web 模式 preload（浏览器打开时注入）    |
+| `windows-child-process-hide.mjs` / `windows-hidden-console.mjs`          | 隐藏子进程控制台窗口（避免黑框闪现）          |
+| `harness-node-entry.mjs`                                                 | Node 侧入口（把 DSH 当纯 Node 服务跑） |
+| `dsh-desktop.patch.yml` / `-safe.patch.yml` / `-vault.patch.yml`         | 内置补丁：桌面壳能力、安全模式、加密技能库       |
 
 ### 4.3 `dsh-home\`（用户数据，18 目录 + 2 文件）
 
-| 目录/文件 | 内容 | 说明 |
-|---|---|---|
-| `profiles\desktop\` | `cordis.patch.yml`(33 KB/620 行)、`cordis.yml`、`package.json`、`node_modules\`(21 插件)、`.plugin-manager\`、多个 `.bak-*` | **唯一插件注册表**。改插件只改这里 + node_modules |
-| `bot\` | `state.json`(89.5 KB) 等 14 项 | Bot 团队：7 Bot / 1 群 / 3 Main Bot / capabilities / 运行期槽位 |
-| `sessions\` | 会话库 | 每个会话的 jsonl/zstd 分帧；首帧损坏会导致会话整体消失 |
-| `skills\` | 11 个技能目录（12 个 SKILL.md） | 技能即提示词工程，`SKILL.md` 是唯一入口 |
-| `coverage\` | 2 项（`projects.json` 等） | 资产覆盖台账：分母/分子/状态机/证据哈希 |
-| `pentrack\` | 6 项（SQLite 库等） | 项目、事实、资产、漏洞、链、产物 |
-| `fence\` | 2 项 | 围栏规则与资产白/黑名单 |
-| `evidence\` | 3 项（`dsh-health\` 等） | 运行时采样与取证产物 |
-| `logs\` | 60 个文件 | `fpguard-decisions.jsonl`(231 KB)、`drt-nonblocking-*.log`、`pentrack-appenv-*.log` |
-| `synapse\` | 1 项 | 作战画板数据（工作区/节点/边） |
-| `dsh-runtimes\` | 256 MB | node/python 运行时，删了起不来 |
-| `vendor\` | 3 项 | 第三方二进制依赖 |
-| `storages\` | 5 项 | 宿主 storageDomain（sqlite 等） |
-| `attachments\` | 1 项 | 聊天附件 |
-| `cache\` / `llm-deepseek\` / `.desktop-bin\` | 各 1–3 项 | 缓存、模型适配、桌面二进制 |
-| `workflow\` | 空 | 符号链接位（指向 `resources\workflow`） |
-| `.credentials.yaml` | 223 B | **模型 API Key**，勿外发 |
-| `.anonymous-user-id` | 37 B | 匿名统计 ID |
+| 目录/文件                                        | 内容                                                                                                                | 说明                                                                                |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `profiles\desktop\`                          | `cordis.patch.yml`(33 KB/620 行)、`cordis.yml`、`package.json`、`node_modules\`(21 插件)、`.plugin-manager\`、多个 `.bak-*` | **唯一插件注册表**。改插件只改这里 + node_modules                                                |
+| `bot\`                                       | `state.json`(89.5 KB) 等 14 项                                                                                      | Bot 团队：7 Bot / 1 群 / 3 Main Bot / capabilities / 运行期槽位                            |
+| `sessions\`                                  | 会话库                                                                                                               | 每个会话的 jsonl/zstd 分帧；首帧损坏会导致会话整体消失                                                 |
+| `skills\`                                    | 11 个技能目录（12 个 SKILL.md）                                                                                           | 技能即提示词工程，`SKILL.md` 是唯一入口                                                         |
+| `coverage\`                                  | 2 项（`projects.json` 等）                                                                                            | 资产覆盖台账：分母/分子/状态机/证据哈希                                                             |
+| `pentrack\`                                  | 6 项（SQLite 库等）                                                                                                    | 项目、事实、资产、漏洞、链、产物                                                                  |
+| `fence\`                                     | 2 项                                                                                                               | 围栏规则与资产白/黑名单                                                                      |
+| `evidence\`                                  | 3 项（`dsh-health\` 等）                                                                                              | 运行时采样与取证产物                                                                        |
+| `logs\`                                      | 60 个文件                                                                                                            | `fpguard-decisions.jsonl`(231 KB)、`drt-nonblocking-*.log`、`pentrack-appenv-*.log` |
+| `synapse\`                                   | 1 项                                                                                                               | 作战画板数据（工作区/节点/边）                                                                  |
+| `dsh-runtimes\`                              | 256 MB                                                                                                            | node/python 运行时，删了起不来                                                             |
+| `vendor\`                                    | 3 项                                                                                                               | 第三方二进制依赖                                                                          |
+| `storages\`                                  | 5 项                                                                                                               | 宿主 storageDomain（sqlite 等）                                                        |
+| `attachments\`                               | 1 项                                                                                                               | 聊天附件                                                                              |
+| `cache\` / `llm-deepseek\` / `.desktop-bin\` | 各 1–3 项                                                                                                           | 缓存、模型适配、桌面二进制                                                                     |
+| `workflow\`                                  | 空                                                                                                                 | 符号链接位（指向 `resources\workflow`）                                                    |
+| `.credentials.yaml`                          | 223 B                                                                                                             | **模型 API Key**，勿外发                                                                |
+| `.anonymous-user-id`                         | 37 B                                                                                                              | 匿名统计 ID                                                                           |
 
 ### 4.4 `c2\`（DesShell 服务端）
 
-| 文件 | 作用 |
-|---|---|
-| `server_winsvc.exe` | 34.8 MB 主程序，内嵌 7 平台客户端模板；`-a` 面板地址 `-p` 端口 `-ap` agent 端口 |
-| `www\` | 面板前端（必须与 exe 同目录，否则 404） |
-| `listeners.json` | 监听器持久化：3 条（8086 TCP 自动 / 8087 WS 自动 / 8089 公网 61010 映射），含 Vkey 与 EncryptSalt |
-| `uploads\` | 文件上传落点 |
-| `start.bat` | 以 `127.0.0.1:8095 / 8084` 启动 |
-| `winsvc-server.log` | 运行日志 |
-| `说明.txt` | 交付说明：端口、账号、自动恢复逻辑、客户端生成修复点、文件访问开关 |
+| 文件                  | 作用                                                                           |
+| ------------------- | ---------------------------------------------------------------------------- |
+| `server_winsvc.exe` | 34.8 MB 主程序，内嵌 7 平台客户端模板；`-a` 面板地址 `-p` 端口 `-ap` agent 端口                    |
+| `www\`              | 面板前端（必须与 exe 同目录，否则 404）                                                     |
+| `listeners.json`    | 监听器持久化：3 条（8086 TCP 自动 / 8087 WS 自动 / 8089 公网 61010 映射），含 Vkey 与 EncryptSalt |
+| `uploads\`          | 文件上传落点                                                                       |
+| `start.bat`         | 以 `127.0.0.1:8095 / 8084` 启动                                                 |
+| `winsvc-server.log` | 运行日志                                                                         |
+| `说明.txt`            | 交付说明：端口、账号、自动恢复逻辑、客户端生成修复点、文件访问开关                                            |
 
 ### 4.5 `tools\`（5 个运维脚本）
 
-| 脚本 | 作用 |
-|---|---|
-| `desbot-doctor.ps1`(8.9 KB) | 完整体检：布局/团队/凭据/环境/日志/体积/端口，输出 PASS/FAIL |
-| `backup-dsh-home.ps1`(2.2 KB) | 备份 `dsh-home`（默认跳过 runtimes/vendor/logs/evidence，约 96 MB） |
-| `ensure-console-fixes.ps1`(3.6 KB) | 注入控制台标题栏高度偏移，修品牌座被遮挡 |
-| `fix-session-cwd.mjs`(4.2 KB) | 批量修正会话 cwd，解决"Bot 页 404 / 会话消失" |
-| `reframe-sessions.mjs`(4 KB) | 重排会话 zstd 帧，修复首帧非 header 导致的整会话丢弃 |
+| 脚本                                 | 作用                                                        |
+| ---------------------------------- | --------------------------------------------------------- |
+| `desbot-doctor.ps1`(8.9 KB)        | 完整体检：布局/团队/凭据/环境/日志/体积/端口，输出 PASS/FAIL                    |
+| `backup-dsh-home.ps1`(2.2 KB)      | 备份 `dsh-home`（默认跳过 runtimes/vendor/logs/evidence，约 96 MB） |
+| `ensure-console-fixes.ps1`(3.6 KB) | 注入控制台标题栏高度偏移，修品牌座被遮挡                                      |
+| `fix-session-cwd.mjs`(4.2 KB)      | 批量修正会话 cwd，解决"Bot 页 404 / 会话消失"                           |
+| `reframe-sessions.mjs`(4 KB)       | 重排会话 zstd 帧，修复首帧非 header 导致的整会话丢弃                         |
 
 ### 4.6 `09-docs\`、`backups\`、`locales\`
 
@@ -355,12 +357,12 @@ result  : READY
 
 ### 5.1 `app.asar` 内部结构（18,207 files）
 
-| 目录 | 内容 |
-|---|---|
-| `dsh/` | `package.json`、`desktop-runtime.json`、`node_modules\` —— 桌面运行时描述与内核依赖 |
-| `lib/` | `main.js`（Electron 主进程入口）、5 个 preload（app / mandatory / platform-account / update-dialog / welcome）、`welcome\` |
-| `renderer/` | `welcome.html/css`、`mandatory-update.*`、`update-dialog.*`、`policy-login-loading.html` —— 壳自身的页面，**不含业务 UI** |
-| `node_modules/` | 仅 20 个包：`electron-updater`、`ws`、`js-yaml`、`fs-extra`、`semver`、`zod` 等壳级依赖 |
+| 目录              | 内容                                                                                                             |
+| --------------- | -------------------------------------------------------------------------------------------------------------- |
+| `dsh/`          | `package.json`、`desktop-runtime.json`、`node_modules\` —— 桌面运行时描述与内核依赖                                          |
+| `lib/`          | `main.js`（Electron 主进程入口）、5 个 preload（app / mandatory / platform-account / update-dialog / welcome）、`welcome\` |
+| `renderer/`     | `welcome.html/css`、`mandatory-update.*`、`update-dialog.*`、`policy-login-loading.html` —— 壳自身的页面，**不含业务 UI**    |
+| `node_modules/` | 仅 20 个包：`electron-updater`、`ws`、`js-yaml`、`fs-extra`、`semver`、`zod` 等壳级依赖                                      |
 
 业务 UI 全部由插件在运行时注入，壳本身几乎是空白的 —— 这是"改插件不用重打包"的结构前提。
 
@@ -368,12 +370,12 @@ result  : READY
 
 `cordis.patch.yml` 是**声明式补丁**，不是普通配置。四个语义：
 
-| 语义 | 写法 | 效果 |
-|---|---|---|
-| 覆盖已有 entry | `- id: ui-brand-official` + `disabled: true` | 关闭 stock 插件（浏览器品牌座） |
-| 新增 entry | `- insert:` + `- id: xxx / name: pkg / config:` | 装载新插件 |
-| 表达式注入 | `!!js process.env.DSH_HOME + '/egress/...'` | 启动时求值，路径随环境走 |
-| 组合顺序 | `bundlePatches → profile.patches → homePatches → overlays` | 后者覆盖前者；同 id 重复会报 `duplicate loader entry id` |
+| 语义         | 写法                                                         | 效果                                           |
+| ---------- | ---------------------------------------------------------- | -------------------------------------------- |
+| 覆盖已有 entry | `- id: ui-brand-official` + `disabled: true`               | 关闭 stock 插件（浏览器品牌座）                          |
+| 新增 entry   | `- insert:` + `- id: xxx / name: pkg / config:`            | 装载新插件                                        |
+| 表达式注入      | `!!js process.env.DSH_HOME + '/egress/...'`                | 启动时求值，路径随环境走                                 |
+| 组合顺序       | `bundlePatches → profile.patches → homePatches → overlays` | 后者覆盖前者；同 id 重复会报 `duplicate loader entry id` |
 
 **三条实装载规则**（来自实测，写在 `09-docs` 里）：
 
@@ -383,22 +385,22 @@ result  : READY
 
 ### 5.3 会话循环与上下文管理
 
-| 机制 | 参数（源码口径） | 说明 |
-|---|---|---|
-| 压缩阈值 | `floor(min(W×0.8, W−O−65536))` | `W` 模型窗口，`O` 回复预留，`65536` 余量 |
-| 近端保留 | `(W−O)×16%` | 最近 16% 逐字保留，其余摘要 |
-| 工具结果裁剪 | `thresholdChars 8192 / head 4096 / tail 1024` | 超长工具输出头尾截断，中间省略 |
-| 委派深度 | `maxDepth: 1` | 子 agent 不能再开子 agent（防失控） |
-| 规划模式 | `plan-mode` 默认 disabled | 需要时按会话开启，强制"先出方案再执行" |
+| 机制     | 参数（源码口径）                                      | 说明                           |
+| ------ | --------------------------------------------- | ---------------------------- |
+| 压缩阈值   | `floor(min(W×0.8, W−O−65536))`                | `W` 模型窗口，`O` 回复预留，`65536` 余量 |
+| 近端保留   | `(W−O)×16%`                                   | 最近 16% 逐字保留，其余摘要             |
+| 工具结果裁剪 | `thresholdChars 8192 / head 4096 / tail 1024` | 超长工具输出头尾截断，中间省略              |
+| 委派深度   | `maxDepth: 1`                                 | 子 agent 不能再开子 agent（防失控）     |
+| 规划模式   | `plan-mode` 默认 disabled                       | 需要时按会话开启，强制"先出方案再执行"         |
 
 ### 5.4 DS-Bot 的 parts（长会话分段）——本系统最"本质"的一处机制
 
 两条线不要混：
 
-| 层 | 机制 | 触发 |
-|---|---|---|
-| DSH 底座 | `compaction-basic` | 越过 `floor(min(W×0.8, W−O−65536))` |
-| DS-Bot | `parts`：就地压缩 **或** 开新段 + 交接便签 | 越过 check 线后由"上下文管家"模型判决 |
+| 层      | 机制                            | 触发                                |
+| ------ | ----------------------------- | --------------------------------- |
+| DSH 底座 | `compaction-basic`            | 越过 `floor(min(W×0.8, W−O−65536))` |
+| DS-Bot | `parts`：就地压缩 **或** 开新段 + 交接便签 | 越过 check 线后由"上下文管家"模型判决           |
 
 ```
 usable = max(window − reserve, window / 2)   // 模型不声明窗口按 500K
@@ -429,8 +431,8 @@ hard   = usable × 0.95
 
 ## 6. UI 与交互逻辑
 
-> 本节依据 2026-12-05 的实际界面截图（3 张）+ `resources\drt-runtime\web\` 前端源码核对重写。
-> **上一版把主界面当成 DSH 原生壳是错的**：真正的产品 UI 是 `drt-lite.exe` 提供的 DRT 单页应用，
+> 本节依据 2026-12-05 的实际界面截图（3 张）+ `resources\drt-runtime\web\` 前端源码核对重写。  
+> **上一版把主界面当成 DSH 原生壳是错的**：真正的产品 UI 是 `drt-lite.exe` 提供的 DRT 单页应用，  
 > DSH 对话只是其中一个 iframe 页面。这个纠正影响本章全部内容。
 
 ### 6.0 关键事实：三层界面拼装
@@ -450,19 +452,20 @@ DesRedTeam.exe（Electron 窗口）
 
 三个前端文件体积说明了它的形态：
 
-| 文件 | 体积 | 说明 |
-|---|---|---|
-| `templates\index.html` | 613 KB | **单页应用的全部 DOM**：16 个 `#page-*` 容器内联在一个文件里 |
-| `static\css\style.css` | 1.1 MB | 全站样式（含夜间主题） |
-| `static\js\chat.js` | 489 KB | 对话渲染与流式处理 |
-| `static\js\monitor.js` | 366 KB | 态势/监控 |
-| `static\js\settings.js` | 213 KB | 系统设置 |
-| `static\js\dashboard.js` + `situational.js` | 129 KB + 98 KB | 仪表盘与攻击态势 |
-| `static\js\assets.js` / `projects.js` / `vulnerability.js` | 104 / 133 / 106 KB | 三大业务页 |
+| 文件                                                         | 体积                 | 说明                                        |
+| ---------------------------------------------------------- | ------------------ | ----------------------------------------- |
+| `templates\index.html`                                     | 613 KB             | **单页应用的全部 DOM**：16 个 `#page-*` 容器内联在一个文件里 |
+| `static\css\style.css`                                     | 1.1 MB             | 全站样式（含夜间主题）                               |
+| `static\js\chat.js`                                        | 489 KB             | 对话渲染与流式处理                                 |
+| `static\js\monitor.js`                                     | 366 KB             | 态势/监控                                     |
+| `static\js\settings.js`                                    | 213 KB             | 系统设置                                      |
+| `static\js\dashboard.js` + `situational.js`                | 129 KB + 98 KB     | 仪表盘与攻击态势                                  |
+| `static\js\assets.js` / `projects.js` / `vulnerability.js` | 104 / 133 / 106 KB | 三大业务页                                     |
 
 所以"改 UI"不需要构建：改 `templates\index.html` 要**重启后端**，改 `static\*` 只需**硬刷**。
 
 **桌面壳怎么进去的（`auto-login.js` v3）**：壳启动时前端自动调 `/api/auth/login` 免密登录，失败按 2s→4s→8s→16s→30s 指数退避，遇 429 读 `Retry-After`（默认等 20s）继续重试，总预算 10 分钟；重试期间藏登录框显示"正在自动登录"，彻底失败才交回手动登录。v2 曾因 1.5s×5 连打撞上后端 `10 次/分钟` 的 IP 限流，导致"用户看到登录框且手输也 429"——这版就是修它。
+
 
 ### 6.1 全局骨架
 
@@ -545,6 +548,8 @@ DesRedTeam.exe（Electron 窗口）
 
 这是日常用得最多的一页，也是 DSH 与 DRT 的接缝。
 
+|  |  |
+| --- | --- |
 **顶部条**：会话标题（可点击改名）+ `创建模式` 标签 + 右侧 `对话 | DRT Mode` 分段按钮 + 关闭 `×`。
 
 **二级标签**：`对话` / `轨迹`（trajectory）。轨迹是工具调用时序，排障时看它。
@@ -621,6 +626,8 @@ iframe 页面的 `src` **不在 HTML 里写死**，而是在桥脚本里异步�
 
 #### 6.7.3 主题桥（`drt-embed-theme.js`）
 
+|  |  |
+| --- | --- |
 把 `?theme=dark|light` 写进三个 iframe（DRT Mode / 资产管理 / 漏洞视察）的 URL。必须用 `MutationObserver` 而不是轮询补参数：iframe 的 `src` 由桥异步赋值，若先加载一次再补参数，会**二次加载**，用户看到"抽搐刷新一下，白→黑"。MutationObserver 回调在微任务里，赶在下一轮网络加载之前，因此只加载一次。
 
 #### 6.7.4 DesShell 嵌入桥（`deshell-bridge.js`）
@@ -668,6 +675,7 @@ iframe 页面的 `src` **不在 HTML 里写死**，而是在桥脚本里异步�
 ## 7. 插件逐个拆解
 
 > 共 23 个包：21 个在 `node_modules\` 根下，2 个在 `@desredteam\` 下。下表按"职责层"分组，不按字母序。
+
 
 ### 7.1 作业核心
 
@@ -759,6 +767,8 @@ iframe 页面的 `src` **不在 HTML 里写死**，而是在桥脚本里异步�
 | `dsh-drt-proxy-ctl` | 控制面透传：`/drt-proxy/api/ctl/*` → `127.0.0.1:19991`；精确路由优先于前缀路由，所以能热插不重启 |
 | `dsh-drt-proxy-tools` | agent 侧工具：`proxy_upstreams` / `proxy_health` / `proxy_events` |
 
+|  |  |  |
+| --- | --- | --- |
 引擎 `pool-engine.py`：零依赖，只绑回环，同口三协议（HTTP CONNECT / 明文 / SOCKS5），控制 API `GET /ctl/status|events`、`POST /ctl/upstreams|health`；防环用 `X-Pool-Hop` 标记（未加标记时曾一次跑出 2023 条事件）。
 
 ### 7.3 观测与视图
@@ -888,6 +898,7 @@ iframe 页面的 `src` **不在 HTML 里写死**，而是在桥脚本里异步�
 | 分级 | `workflow_candidates` | `filtered_targets.txt` 按 CRITICAL/HIGH/MEDIUM/LOW 分组 |
 
 A 线的设计原则：**先跑起来，不阻塞**。它跑的同时 B 线已经开始打开浏览器。
+
 
 ### 9.4 B 线：浏览器主战场（系统的核心竞争力）
 
@@ -1109,6 +1120,8 @@ projects(id, name, target, created_at, ...)
 }
 ```
 
+|  |  |  |
+| --- | --- | --- |
 状态机：`untested → tested | blocked | skipped`；`blocked`/`skipped` 必须带 `note`，否则拒绝。`coverage_status` 的 `by_type` 分解是刻意设计的——防止用"域名覆盖率 100%"掩盖"端点一个没测"。
 
 ### 10.4 团队与运行期
@@ -1209,6 +1222,7 @@ localAgents / im / workspaceId / privateArchives
 ### 12.2 台账的"分子/分母 + 证据哈希"
 
 覆盖率不是自报的，是 `records/assets` 算出来的；证据文件落库时算 sha256，事后可 `verify` 重算。**没有证据的标记在报告里显式标"不可独立校验"**——这是防自欺，不是防客户。
+
 
 ### 12.3 浏览器优先 + CDP 内存提取
 
@@ -1544,6 +1558,7 @@ node export-vault-skills\decrypt-skills.mjs --seed 4f42168b80d5c23bd625f7e8d1342
 - 改动 `src/REBUILD/` 的构建、补丁、产物或清理策略时，同步更新 16.6–16.11 与 `src/REBUILD/README.md`；
 - 本文件在 `src/REBUILD/09-docs/` 与仓库根各有一份，修改后两份必须保持逐字节一致（`sha256sum` 校验）。
 
+
 ### 16.6 REBUILD 便携版与授权直通（2026-12-15 补充）
 
 本节记录 `src/REBUILD/` 重构工程的最终产物与授权剥离方式，与第 16.4 的原始交付基线区分。
@@ -1584,6 +1599,8 @@ node verify-rebuild.mjs      :: 65 PASS / 0 FAIL
 node verify-skills-79.mjs    :: 13 PASS / 0 FAIL
 ```
 
+|  |  |  |
+| --- | --- | --- |
 运行态：`DesRedTeam.exe`、`drt-lite.exe`(:8080)、`server_winsvc.exe`(:8095/:8084) 同时监听，主界面直接进入「DesRedTeam 攻击态势中心」，无授权认证页；`vault.log` 记录 `[vault] 授权验证已剥离(直通) … seed=yes`；运行链路无远端授权/隧道地址（详见 16.11）。`reg.exe` 被沙箱拦截时 `vault-skills` 会自动退化为 `platform|arch|hostname` 指纹，universal 密文仍可解，不影响运行。
 
 ### 16.7 组件与源码完整性矩阵（2026-12-15 审查）
@@ -1669,6 +1686,7 @@ node verify-skills-79.mjs    :: 13 PASS / 0 FAIL
 | `src/exported-skills-79.zip`（1.7 MB）、`src/vault-export-full.zip`（9.3 MB） | 11 MB | 保留，导出取证原档 |
 
 **清理前必须停掉正在运行的 `DesRedTeam.exe` / `drt-lite.exe` / `server_winsvc.exe`**（当前实例在 `_package/DesRedTeam-REBUILD` 内，文件被占用；删除前先备份运行日志/会话）。清理后 `verify-skills-79.mjs` 会显式输出 6 项包级 `SKIP`（7 PASS / 6 SKIP）而不是静默通过；构建后复验请加 `--require-package`（或在重新解压/构建出暂存目录后再跑）。
+
 
 ### 16.11 远端授权服务器与心跳全链路清除（2026-12-15 二次构建）
 
