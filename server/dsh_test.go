@@ -49,3 +49,41 @@ func TestDSHPortFileDiscovery(t *testing.T) {
 		t.Fatalf("mirror bridge file missing: %v", err)
 	}
 }
+
+// TestDSHStatusElectronHostNoLinuxState 覆盖 P0-1：Electron 版宿主先于后端启动时
+// dsh-linux.json 不存在，但桥文件 + 端口在听 → status 应判运行中（否则 dsh-guard
+// 会再拉 node 宿主造成 18813 双宿主冲突）。
+func TestDSHStatusElectronHostNoLinuxState(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	port := ln.Addr().(*net.TCPAddr).Port
+
+	dir := t.TempDir()
+	home := filepath.Join(dir, "dsh")
+	// 造出 dsh-linux launcher 存在（让 statusLocked 走 Linux 分支）。
+	if err := os.MkdirAll(filepath.Join(home, "scripts", "dsh-linux"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "scripts", "dsh-linux", "dsh-host.mjs"), []byte("// stub\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	static := filepath.Join(home, "resources", "drt-runtime", "web", "static")
+	if err := os.MkdirAll(static, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	url := "http://127.0.0.1:" + strconv.Itoa(port) + "/?token=tok-e"
+	pf := filepath.Join(static, "dsh-port.json")
+	if err := os.WriteFile(pf, []byte(`{"port":"`+strconv.Itoa(port)+`","src":"desktop-runtime","url":"`+url+`"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PdsTz_DSH_HOME", home)
+	t.Setenv("PdsTz_DSH_PORTFILE", pf)
+
+	b := newDSHBridge(filepath.Join(dir, "data"))
+	if st := b.status(); !st.Running || st.Port != port {
+		t.Fatalf("expected running via bridge file, got running=%v port=%d", st.Running, st.Port)
+	}
+}

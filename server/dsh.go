@@ -198,7 +198,18 @@ func (b *dshBridge) statusLocked() DSHStatus {
 				st.Running = true
 				b.url, b.token = st.URL, ""
 			}
-		} else if b.pid > 0 {
+			return st
+		}
+		// P0-1（2026-12-21）：Electron 版 DSH 宿主（PdsTzTeam.exe）先于后端启动时，
+		// dsh-linux.json 不存在但 18813 已被它占用。此时若误判未运行，dsh-guard 会再拉
+		// node 宿主 → 双宿主抢 18813（EADDRINUSE 崩溃）。改用桥文件 + 端口在听判活。
+		if pu, pt, pp, pok := discoverPortFile(); pok && pp > 0 && tcpPortOpen("127.0.0.1", pp) {
+			st.Port, st.URL, st.Token = pp, pu, pt
+			st.Running = true
+			b.url, b.token = pu, pt
+			return st
+		}
+		if b.pid > 0 {
 			st.PID = b.pid
 		}
 		return st
@@ -479,6 +490,14 @@ func (b *dshBridge) startLinux(home, launcher string) DSHStatus {
 	if u, p, _, ok := readDSHLinuxState(b.linuxStatePath()); ok && tcpPortOpen("127.0.0.1", p) {
 		b.lastErr = ""
 		b.url, b.token = u, ""
+		st := b.statusLocked()
+		b.mu.Unlock()
+		return st
+	}
+	// P0-1：Electron 版宿主已在跑（桥文件 + 端口在听）时不再拉 node 宿主，直接复用。
+	if pu, pt, pp, pok := discoverPortFile(); pok && pp > 0 && tcpPortOpen("127.0.0.1", pp) {
+		b.lastErr = ""
+		b.url, b.token = pu, pt
 		st := b.statusLocked()
 		b.mu.Unlock()
 		return st

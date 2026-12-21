@@ -63,7 +63,10 @@ def _ensure_deps():
 _ensure_deps()
 
 import httpx
-from mcp.server.fastmcp import FastMCP
+try:
+    from mcp.server.mcpserver import MCPServer as FastMCP  # mcp 2.x（FastMCP 改名 MCPServer）
+except ImportError:
+    from mcp.server.fastmcp import FastMCP  # mcp <2
 
 # ============================================================
 # Config

@@ -122,11 +122,30 @@ def start_backend() -> None:
     log("pdstz backend started")
 
 
+def dsh_port_from_config() -> int:
+    """从 config.json 的 dsh.dsh_port 读 DSH 端口（默认 18813）。"""
+    try:
+        import json
+        with open(os.path.join(ROOT, "config.json"), "r", encoding="utf-8") as f:
+            cfg = json.load(f)
+        p = int((cfg.get("dsh") or {}).get("dsh_port") or 18813)
+        return p if p > 0 else 18813
+    except Exception:
+        return 18813
+
+
 def start_desktop() -> bool:
     """拉起 Electron 桌面端（PdsTzTeam.exe）。返回是否已启动/已在运行。"""
     exe = os.path.join(ROOT, "PdsTzTeam.exe")
     if not os.path.isfile(exe):
         log("PdsTzTeam.exe not found, fallback to browser")
+        return False
+    # 双宿主守卫（P0-1 2026-12-21）：后端已用 node 版 DSH 宿主占住 18813 时，
+    # 再拉 Electron 桌面端会让它的 desktop-host 绑同一端口 → EADDRINUSE 崩溃
+    # （crash-2026-12-21T01-41-52 host.log）。此时跳过桌面端，回退浏览器。
+    dsh_port = dsh_port_from_config()
+    if port_open(dsh_port):
+        log("dsh port %d already owned by node host; skip desktop shell (fallback browser)" % dsh_port)
         return False
     # Electron 单实例锁：已有桌面端运行时再启动会自动激活原窗口，不会多开
     env = dict(os.environ)
