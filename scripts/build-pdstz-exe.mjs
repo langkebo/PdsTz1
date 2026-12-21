@@ -67,7 +67,7 @@ const CONFIG = path.join(WORK, 'sfx-config.txt');
 //    所以「顶层开发资产」必须用 -x!（否则 -xr!node_modules 会把 dsh-home/profiles/desktop/node_modules 也干掉——实测踩坑）；
 //    「运行态子目录」用 -xr!（要连带其下所有文件）。
 const MERGED_EXCLUDE_EXACT = [
-  'web', 'components', 'assets-vendor', 'reference', 'docs', 'scripts', 'tools', 'node_modules',
+  'web', 'components', 'assets-vendor', 'reference', 'docs', 'tools', 'node_modules',
   '.git', '.github', 'data', 'dsh-home-seed', 'pgdata', 'dist', '_sfx-build',
   'start-dsh.bat', 'start-pdstz.bat', 'start-direct.bat', 'start-direct.pyw', 'run-hidden.vbs', 'precheck-install.exe', 'precheck-install.ps1',
   'README-WORKSPACE.md', 'MANIFEST.json', 'pdstz.exe~', '4…最多',

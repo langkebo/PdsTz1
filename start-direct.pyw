@@ -7,7 +7,8 @@ PdsTz 一键启动器（无黑窗 GUI 入口）
   1. 启动便携 PostgreSQL（pg\\ + pgdata\\，5432）
   2. 启动代理池引擎（resources\\proxy-pool\\pool-engine.py，18812）
   3. 后台拉起 pdstz 后端（pdstz.exe -addr :18810 -proxy 127.0.0.1:18811）
-  4. 等 /api/health 返回 200 后，自动用默认浏览器打开 http://127.0.0.1:18810/
+  4. 等 /api/health 返回 200 后，默认拉起桌面端 PdsTzTeam.exe（Electron 桌面壳）；
+     若桌面端不存在或传入 --web（或环境变量 PDSTZ_OPEN_WEB=1），则用默认浏览器打开 http://127.0.0.1:18810/
 
 说明：
   - 若 18810 已在监听（PdsTz 已在运行），跳过重复启动，直接打开客户端。
@@ -115,10 +116,39 @@ def start_backend() -> None:
     os.makedirs(LOG_DIR, exist_ok=True)
     log_handle = open(LOG_FILE, "a", encoding="utf-8", errors="replace")
     env = dict(os.environ)
-    env["ELECTRON_RUN_AS_NODE"] = ""
+    env.pop("ELECTRON_RUN_AS_NODE", None)
     env["DSH_HOME"] = os.path.join(ROOT, "dsh-home")
     spawn_detached([exe, "-addr", ":18810", "-proxy", "127.0.0.1:18811"], ROOT, log_handle)
     log("pdstz backend started")
+
+
+def start_desktop() -> bool:
+    """拉起 Electron 桌面端（PdsTzTeam.exe）。返回是否已启动/已在运行。"""
+    exe = os.path.join(ROOT, "PdsTzTeam.exe")
+    if not os.path.isfile(exe):
+        log("PdsTzTeam.exe not found, fallback to browser")
+        return False
+    # Electron 单实例锁：已有桌面端运行时再启动会自动激活原窗口，不会多开
+    env = dict(os.environ)
+    env.pop("ELECTRON_RUN_AS_NODE", None)
+    env["DSH_HOME"] = os.path.join(ROOT, "dsh-home")
+    kw = {"cwd": ROOT, "env": env, "stdin": subprocess.DEVNULL,
+          "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+    if os.name == "nt":
+        # 不设 CREATE_NO_WINDOW：桌面端的可见 GUI 窗口需要正常显示；
+        # CREATE_BREAKAWAY_FROM_JOB 让子进程脱离调用方的 Job Object，父进程退出后仍存活
+        kw["creationflags"] = subprocess.DETACHED_PROCESS | 0x01000000
+    subprocess.Popen([exe], **kw)
+    log("PdsTzTeam.exe (desktop) started")
+    return True
+
+
+def open_web() -> None:
+    try:
+        os.startfile("http://127.0.0.1:18810/")
+        log("opened web client in default browser")
+    except Exception as e:
+        log("open browser error: %s" % e)
 
 
 def wait_health(timeout: float = 40.0) -> bool:
@@ -152,10 +182,16 @@ def main() -> int:
     ready = wait_health(40)
     log("health ready=%s" % ready)
     if ready:
-        try:
-            os.startfile("http://127.0.0.1:18810/")
-        except Exception as e:
-            log("open browser error: %s" % e)
+        want_web = ("--web" in sys.argv) or (os.environ.get("PDSTZ_OPEN_WEB") == "1")
+        if want_web:
+            open_web()
+        else:
+            try:
+                if not start_desktop():
+                    open_web()
+            except Exception as e:
+                log("desktop start error: %s" % e)
+                open_web()
     return 0 if ready else 1
 
 
