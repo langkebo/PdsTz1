@@ -136,11 +136,62 @@ function patchMain() {
     throw new Error('app.asar already patched by old REBUILD strip (seed passthrough); use pristine LITE base');
   }
   // 已打过 0.3 全量补丁 → 仅在「所有后续增量补丁也在」时跳过（幂等 + 可增量补齐）
-  if (mainSrc.includes(MARKER) && mainSrc.includes(WS_MARKER) &&
+  const allMainMarkers = mainSrc.includes(MARKER) && mainSrc.includes(WS_MARKER) &&
       mainSrc.includes(HOOK_MARKER) && mainSrc.includes(WELCOME_MARKER) &&
       mainSrc.includes(PUBLISH_MARKER) && mainSrc.includes(HOME_MARKER) &&
-      mainSrc.includes('PDS_AUTH_COOKIE_V1') && mainSrc.includes('PDSTZ_PORTABLE_USERDATA_V1')) {
+      mainSrc.includes('PDS_AUTH_COOKIE_V1') && mainSrc.includes('PDSTZ_PORTABLE_USERDATA_V1');
+  const allIncremental = mainSrc.includes(ENV_STRIP_MARKER) && mainSrc.includes('DSH_WINDOWS_JOB_RUNNER: process.env.DSH_WINDOWS_JOB_RUNNER ?? "0"');
+  // 旧版错误补丁（function 形式，在 IIFE 里 this.node 为 undefined）或会删掉 "1" 的版本 → 需要重打
+  const hasLegacyStrip = mainSrc.includes(ENV_STRIP_MARKER) &&
+      (!mainSrc.includes('String(e.ELECTRON_RUN_AS_NODE) === ""') || mainSrc.includes('...(function () { const e = { ...desktopNodeEnvironment'));
+  if (allMainMarkers && allIncremental && !hasLegacyStrip) {
     log('lib/main.js: already patched (all markers present)');
+    return;
+  }
+  // 增量补丁：PDSTZ_ELECTRON_RUN_AS_NODE_STRIP + DSH_WINDOWS_JOB_RUNNER=0 默认降级
+  // 注意：desktopNodeEnvironment 会把 ELECTRON_RUN_AS_NODE 设为 "1"（host 子进程必须以 Node 模式运行）。
+  // 这里只能清理父进程继承值（如 ""），绝不能删掉 "1"，否则 host 会以 GUI Electron 启动 → disk cache 崩溃。
+  // 该函数返回改写后的 main.js 文本（未命中/已在则原样返回）。
+  const applyEnvStrip = (src) => {
+    if (src.includes(ENV_STRIP_MARKER) && src.includes('String(e.ELECTRON_RUN_AS_NODE) === ""') &&
+        !src.includes('...(function () { const e = { ...desktopNodeEnvironment')) {
+      return { src, changed: false };
+    }
+    const envStartRe = /\t\t\tenv: \{\r?\n/;
+    const m0 = envStartRe.exec(src);
+    const envEndRe = /\r?\n\t\t\t\},(?=\r?\n\t\t\tstdio: \[)/;
+    const m1 = m0 ? envEndRe.exec(src.slice(m0.index)) : null;
+    if (!m0 || !m1) throw new Error('main.js env block anchor not found (ELECTRON_RUN_AS_NODE_STRIP)');
+    const envEndStart = m0.index + m1.index;
+    const envBlockNew = [
+      '\t\t\tenv: {',
+      '\t\t\t\t/* PDSTZ_ELECTRON_RUN_AS_NODE_STRIP: 只清理父进程继承的 ELECTRON_RUN_AS_NODE="" 噪声；',
+      '\t\t\t\t * desktopNodeEnvironment 设置的 "1" 必须保留（host 子进程以 Node 模式运行，去掉会变 GUI Electron 触发 disk cache 0x5 崩溃）。',
+      '\t\t\t\t * 并默认 DSH_WINDOWS_JOB_RUNNER=0 走子进程 fallback（Win32 Job runner 不可用时的降级）。 */',
+      '\t\t\t\t...(() => { const e = { ...desktopNodeEnvironment(this.node, void 0, environment) }; if (String(e.ELECTRON_RUN_AS_NODE) === "") { const k = Object.keys(e).find((x) => x.toUpperCase() === "ELECTRON_RUN_AS_NODE"); if (k) delete e[k]; } return e; })(),',
+      '\t\t\t\tDSH_WINDOWS_JOB_RUNNER: process.env.DSH_WINDOWS_JOB_RUNNER ?? "0",',
+      '\t\t\t\tDSH_HOME: join(dirname(process.resourcesPath), "dsh-home"),',
+      '\t\t\t\t/* MCP_ENV_V1: 供 cordis.patch.yml 的 !!js 解析 */',
+      '\t\t\t\tDSH_PYTHON: join(process.resourcesPath, "python", "python.exe"),',
+      '\t\t\t\tDSH_PENTRACK_DIR: join(process.resourcesPath, "pentrack").replace(/\\\\/g, "/"),',
+      '\t\t\t\tDSH_PENTRACK_DB: join(app.getPath("userData"), "harness", "pentrack", "pentrack.db").replace(/\\\\/g, "/"),',
+      '\t\t\t\tDSH_PLATFORM_DB: join(app.getPath("userData"), "drt-runtime", "data", "conversations.db").replace(/\\\\/g, "/"),',
+      '\t\t\t\tDSH_DRT_URL: "http://127.0.0.1:8080"',
+      '\t\t\t},'
+    ].join('\r\n');
+    const out = src.slice(0, m0.index) + envBlockNew + src.slice(envEndStart + m1[0].length);
+    validateSyntax(out, 'main.js (ELECTRON_RUN_AS_NODE_STRIP)');
+    return { src: out, changed: true };
+  };
+  // 若全量 0.3 补丁都已在 → 只需处理 strip 增量，写完即可返回
+  if (allMainMarkers) {
+    const r = applyEnvStrip(mainSrc);
+    if (r.changed) {
+      replacements.set('lib/main.js', Buffer.from(r.src, 'utf8'));
+      log('lib/main.js: PDSTZ_ELECTRON_RUN_AS_NODE_STRIP patched' + (hasLegacyStrip ? ' (fixed legacy strip)' : ''));
+    } else {
+      log('lib/main.js: already patched (all markers present)');
+    }
     return;
   }
   let patched = mainSrc;
@@ -347,6 +398,12 @@ function patchMain() {
     notes.push('PDSTZ_PORTABLE_USERDATA_V1');
   }
 
+  // 全量补丁走完后，再应用 strip 增量（只清理 ELECTRON_RUN_AS_NODE="" 噪声 + 默认 DSH_WINDOWS_JOB_RUNNER=0）
+  {
+    const r = applyEnvStrip(patched);
+    if (r.changed) { patched = r.src; notes.push('PDSTZ_ELECTRON_RUN_AS_NODE_STRIP'); }
+  }
+
   // 禁用串清零自检
   const leaked = FORBIDDEN.filter((token) => patched.includes(token));
   if (leaked.length) throw new Error(`main.js: forbidden tokens present: ${leaked.join(', ')}`);
@@ -540,7 +597,8 @@ function checkAllPatches() {
     for (const m of [MARKER, WS_MARKER, HOOK_MARKER, WELCOME_MARKER, PUBLISH_MARKER, HOME_MARKER, 'PDS_AUTH_COOKIE_V1', 'PDSTZ_PORTABLE_USERDATA_V1']) {
       push(`main.js ${m}`, main.includes(m));
     }
-    push('main.js ENV_STRIP? ' + (main.includes(ENV_STRIP_MARKER) ? 'yes' : 'legacy(no-op)'), true);
+    push(`main.js ${ENV_STRIP_MARKER}`, main.includes(ENV_STRIP_MARKER));
+    push('main.js DSH_WINDOWS_JOB_RUNNER default', main.includes('DSH_WINDOWS_JOB_RUNNER: process.env.DSH_WINDOWS_JOB_RUNNER ?? "0"'));
   } catch (e) { push(`main.js readable`, false); }
   try {
     const a = hasEntry(AUTH_PATH) ? readEntrySrc(AUTH_PATH) : '';

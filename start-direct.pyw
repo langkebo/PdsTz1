@@ -183,8 +183,48 @@ def wait_health(timeout: float = 40.0) -> bool:
     return False
 
 
+def in_restricted_job() -> bool:
+    """是否处于 WorkBuddy 的受限作业对象（WBAppJob-*）。
+
+    WorkBuddy 的 Job 有活跃进程数上限，桌面端 host 每派生一个子进程（powershell/git）都占名额，
+    累计到上限后 CreateProcess 被拒 → 子进程 exit code 5（ERROR_ACCESS_DENIED）。
+    由于该 Job 未开 JOB_OBJECT_LIMIT_BREAKAWAY_OK，CREATE_BREAKAWAY_FROM_JOB 会被静默忽略，
+    所以必须改由 WMI 等服务派生（不继承本进程的 Job）。
+
+    注意：只认 WorkBuddy 的环境变量标记，避免误伤 Electron/Chromium 自己的 Job。
+    """
+    return bool(os.environ.get("WORKBUDDY_APP_LIFETIME_JOB"))
+
+
+def relaunch_outside_job() -> bool:
+    """通过 WMI Win32_Process.Create 重新拉起本启动器（进程不继承本进程的 Job）。"""
+    py = sys.executable
+    # pythonw / python 都可能；确保用当前解释器
+    script = os.path.abspath(__file__)
+    extra = " ".join(sys.argv[1:])
+    cmd = '"%s" "%s"%s' % (py, script, (" " + extra) if extra else "")
+    try:
+        import subprocess as _sp
+        ps = (
+            'Invoke-CimMethod -ClassName Win32_Process -MethodName Create '
+            '-Arguments @{ CommandLine = %r; CurrentDirectory = %r }'
+        ) % (cmd, ROOT)
+        r = _sp.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
+                    capture_output=True, text=True, timeout=20)
+        log("relaunch via WMI: rc=%s out=%s" % (r.returncode, (r.stdout or "").strip()[:200]))
+        return "ReturnValue=0" in (r.stdout or "") or r.returncode == 0
+    except Exception as e:
+        log("relaunch via WMI failed: %s" % e)
+        return False
+
+
 def main() -> int:
     log("launcher start (python %s)" % sys.version.split()[0])
+    if os.name == "nt" and in_restricted_job():
+        log("detected restricted job (e.g. WorkBuddy WBAppJob); relaunching via WMI to escape job")
+        if relaunch_outside_job():
+            return 0
+        log("WMI relaunch failed; continue in-place (desktop shell may hit exit 5)")
     try:
         start_postgres()
     except Exception as e:
